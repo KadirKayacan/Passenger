@@ -270,7 +270,7 @@ def classify_response(site: dict[str, Any], response: Any, body: str, final_url:
             return "miss"
         return "inconclusive"
 
-    if status == 429 or 500 <= status <= 599:
+    if status in (401, 403, 406, 429, 451) or 500 <= status <= 599:
         return "inconclusive"
     if text and _is_blocked(text):
         return "inconclusive"
@@ -407,7 +407,7 @@ def probe_site(site: dict[str, Any], username: str, *, client: Any = None) -> Pr
             return ProbeResult("ERROR", "non-discriminating URL (generic page)")
         return ProbeResult(
             "TAKEN",
-            extra={"source": "mailaccess", "check_type": check_type},
+            extra={"source": site.get("source_label") or "mailaccess", "check_type": check_type},
             url=final_url,
         )
     if verdict == "miss":

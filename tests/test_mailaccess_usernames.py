@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import httpx
 
+from passenger.bridge_maigret_usernames import load_maigret_username_entries
 from passenger.bridge_mailaccess_usernames import (
     classify_response,
     load_mailaccess_username_entries,
@@ -13,24 +14,28 @@ from passenger.bridge_mailaccess_usernames import (
 from passenger.bridge_usernames import load_username_entries
 
 
-def test_username_catalogue_includes_mailaccess_entries():
+def test_username_catalogue_includes_bundled_packs():
     entries = load_username_entries(include_adult=False)
-    assert len(entries) >= 3500
+    assert len(entries) >= 5700
     sources = collections.Counter(e.spec.source for e in entries)
     assert sources["username"] >= 2200
     assert sources["mailaccess-username"] >= 1200
-    ma = [e for e in entries if e.spec.source == "mailaccess-username"]
-    other = [e for e in entries if e.spec.source != "mailaccess-username"]
-    ma_domains = [e.spec.domain for e in ma]
-    assert len(ma_domains) == len(set(ma_domains))  # deduplicated within the pack
-    assert not (set(ma_domains) & {e.spec.domain for e in other})  # no overlap with user-scanner
+    assert sources["maigret-username"] >= 2100
+    all_entries = load_username_entries(include_adult=True)
+    assert len(all_entries) >= len(entries)
+    bundled = [e for e in all_entries if e.spec.source != "username"]
+    other = {e.spec.domain for e in all_entries if e.spec.source == "username"}
+    bundled_domains = [e.spec.domain for e in bundled]
+    assert len(bundled_domains) == len(set(bundled_domains))
+    assert not (set(bundled_domains) & other)
     assert all(not e.spec.adult for e in entries)
     by_name = {e.spec.name: e for e in entries}
     assert "ma_cod_dex" in by_name
     assert by_name["ma_cod_dex"].spec.domain == "codedex.io"
-    # loading adult entries again still returns the full catalogue
-    all_entries = load_username_entries(include_adult=True)
-    assert len(all_entries) >= len(entries)
+    assert "mg_zenodo" in by_name
+    assert by_name["mg_zenodo"].spec.domain == "zenodo.org"
+    assert by_name["mg_zenodo"].spec.source == "maigret-username"
+    assert by_name["mg_zenodo"].spec.category == "learning"
 
 
 def test_mailaccess_username_loading_direct():
@@ -38,6 +43,16 @@ def test_mailaccess_username_loading_direct():
     assert len(entries) >= 1300
     assert all(e.spec.source == "mailaccess-username" for e in entries)
     assert all(e.spec.domain for e in entries)
+
+
+def test_maigret_username_loading_direct():
+    entries = load_maigret_username_entries(include_adult=True)
+    assert len(entries) >= 2200
+    assert all(e.spec.source == "maigret-username" for e in entries)
+    assert all(e.spec.domain for e in entries)
+    adult = [e for e in entries if e.spec.adult]
+    assert adult and all(e.spec.category == "adult" for e in adult)
+    assert all(not e.spec.adult for e in load_maigret_username_entries(include_adult=False))
 
 
 def test_probe_site_status_code_and_message(tmp_path):
@@ -86,6 +101,13 @@ def test_probe_site_status_code_and_message(tmp_path):
     assert short.status.name == "ERROR"
     assert miss.status.name == "AVAILABLE"
     assert limited.status.name == "ERROR"
+
+    def handler_blocked(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, text="Access denied")
+
+    with httpx.Client(transport=httpx.MockTransport(handler_blocked)) as client:
+        blocked = probe_site(status_site, "taken", client=client)
+    assert blocked.status.name == "ERROR"  # 403 is never converted into a negative
 
 
 def test_probe_site_regex_skip_and_response_url():

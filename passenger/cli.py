@@ -166,7 +166,7 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="Python plugin file or directory using the @site decorator (repeatable)")
     p.add_argument("--aliases", action="store_true", help="also scan canonical aliases (Gmail dots / plus addressing)")
     p.add_argument("--usernames", action="store_true",
-                   help="also run an indirect username pivot scan across 2,200+ sites (handles derived from local part / discovered usernames)")
+                   help="also run an indirect username pivot scan across 5,800+ sites (handles derived from local part / discovered usernames)")
     p.add_argument("--username-categories", default=None, help="limit username pivot scan to these categories")
     p.add_argument("--username-concurrency", type=int, default=40, help="threads for username pivot scan (default: 40)")
     p.add_argument("--no-mx-check", action="store_true", help="skip the MX/deliverability preflight")
@@ -213,7 +213,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_display_args(i)
 
     # --- username -----------------------------------------------------
-    u = sub.add_parser("username", help="scan username(s) across 2,200+ username-based sites (indirect pivot)")
+    u = sub.add_parser("username", help="scan username(s) across 5,800+ username-based sites (indirect pivot)")
     u.add_argument("username", nargs="+", metavar="USERNAME", help="username / handle(s) (leading @ is optional)")
     u.add_argument("--categories", "--category", dest="categories", default=None,
                    help="comma-separated categories to include")
@@ -490,8 +490,8 @@ async def _run_scan(args: argparse.Namespace, console: Console, err_console: Con
             if args.usernames:
                 if not username_scanner_available():
                     err_console.print(
-                        "[yellow]warning:[/yellow] username pivot scan needs the optional user-scanner package "
-                        "(pip install 'passenger[userscanner]')"
+                        "[yellow]warning:[/yellow] username pivot scan unavailable: "
+                        "no username catalogue entries could be loaded"
                     )
                 else:
                     discovered = [
@@ -643,8 +643,8 @@ async def _run_intel(args: argparse.Namespace, console: Console, err_console: Co
 async def _run_username(args: argparse.Namespace, console: Console, err_console: Console) -> int:
     if not username_scanner_available():
         err_console.print(
-            "[red]error:[/red] username scanning requires the optional user-scanner package "
-            "(pip install 'passenger[userscanner]')"
+            "[red]error:[/red] username scanning is unavailable: "
+            "no username catalogue entries could be loaded"
         )
         return 1
     handles: list[str] = []
@@ -755,7 +755,7 @@ def _run_modules(args: argparse.Namespace, console: Console, err_console: Consol
             except Exception as exc:
                 err_console.print(f"[yellow]warning:[/yellow] username catalogue failed to load: {exc}")
         else:
-            err_console.print("[yellow]warning:[/yellow] user-scanner is not installed; username catalogue unavailable")
+            err_console.print("[yellow]warning:[/yellow] username catalogue unavailable")
     entries.sort(key=lambda e: (e.spec.category, e.spec.name))
     if args.json:
         payload = [
@@ -767,7 +767,7 @@ def _run_modules(args: argparse.Namespace, console: Console, err_console: Consol
                 "description": e.spec.description,
                 "source": e.spec.source,
                 "adult": e.spec.adult,
-                "kind": "username" if e.spec.source in ("username", "mailaccess-username") else "email",
+                "kind": "username" if e.spec.source in ("username", "mailaccess-username", "maigret-username") else "email",
             }
             for e in entries
             if not e.spec.adult or args.include_adult
@@ -782,7 +782,7 @@ def _run_modules(args: argparse.Namespace, console: Console, err_console: Consol
             try:
                 u_count = len(load_username_entries(include_adult=args.include_adult))
                 console.print(
-                    f"[dim]+ {u_count} username platforms available "
+                    f"[dim]+ {u_count:,} username platforms available "
                     "(list with: passenger modules --kind username)[/dim]"
                 )
             except Exception:
@@ -790,7 +790,7 @@ def _run_modules(args: argparse.Namespace, console: Console, err_console: Consol
         if not holehe_available() and not args.no_holehe:
             console.print("[dim]holehe is not installed — install with: pip install 'passenger[holehe]' for legacy modules[/dim]")
         if not userscanner_available() and not getattr(args, "no_userscanner", False):
-            console.print("[dim]user-scanner is not installed — install with: pip install 'passenger[userscanner]' for 200+ community modules[/dim]")
+            console.print("[dim]user-scanner is not installed — bundled MailAccess/Maigret username catalogues are still available; install 'passenger[userscanner]' for 2,200+ more username modules[/dim]")
     return 0
 
 

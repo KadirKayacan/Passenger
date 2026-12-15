@@ -1,17 +1,17 @@
-# Passenger v1.7
+# Passenger v1.8
 
 [![CI](https://github.com/KadirKayacan/Passenger/actions/workflows/ci.yml/badge.svg)](https://github.com/KadirKayacan/Passenger/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Passenger** is a precision-first OSINT scanner for mapping where an e-mail address is registered and for extracting and assessing identity intelligence from confirmed accounts. It supports **4,000+ platform checks**:
+**Passenger** is a precision-first OSINT scanner for mapping where an e-mail address is registered and for extracting and assessing identity intelligence from confirmed accounts. It supports **6,200+ platform checks**:
 
-- **421 e-mail-based modules** by default (437 including adult sites) — **435 unique e-mail platforms** after alias merging (419 by default):
-  - **40 high-confidence native modules**, each live-tested with its own verification logic (the Flickr password-reset module is gated behind `--include-intrusive`).
+- **422 e-mail-based modules** by default (438 including adult sites) — **436 unique e-mail platforms** after alias merging (420 by default):
+  - **41 high-confidence native modules**, each live-tested with its own verification logic (the Flickr password-reset module is gated behind `--include-intrusive`).
   - **196 primary MailAccess modules** (MIT; 229 declarative specs: 137 new platforms + 59 updated checks for legacy `holehe` platforms + 33 fallbacks for native/user-scanner overlaps). Includes 131 XenForo forums, Steam, edX, Evernote, RocketReach, Femometer, My Period Tracker and more.
   - **167 default `user-scanner` community modules** (MIT, actively maintained; 183 including adult sites), loaded with conservative confidence.
   - **18 primary `holehe` legacy modules** (the other 59 legacy names are kept as fallback chains; low-confidence labels).
   - Same-name modules across packs now run as a **fallback chain** (`native → user-scanner → MailAccess → holehe`).
-- **3,588 additional username-based platforms** (3,613 including adult) via `--usernames` or `passenger username` — indirect scanning with handles derived from the e-mail local part and discovered usernames. Combines `user-scanner` (2,274) and the MailAccess validated username catalogue (1,314 new platforms).
+- **5,789 additional username-based platforms** (5,829 including adult) via `--usernames` or `passenger username` — indirect scanning with handles derived from the e-mail local part and discovered usernames. Combines `user-scanner` (2,274), the MailAccess validated username catalogue (1,314 new platforms) and the validated Maigret catalogue (2,201 new platforms; 2,216 entries verified live). Bundled catalogue packs load even without the optional `user-scanner` package.
 - **Findings extraction:** confirmed accounts yield usernames, display names, phone hints, alternate e-mails, profile URLs, avatars, bios, locations, account dates, linked accounts and other account details in terminal, JSON, CSV, Markdown and HTML reports.
 - **Domain intelligence:** RDAP registration date/registrar/DNSSEC plus DNS SPF, DMARC policy and nameserver records; flags young domains and missing/weak DMARC.
 - **Assessment:** cross-platform correlations (same username/name/phone/avatar across sites), an explainable 0–100 exposure heuristic, confidence level and concrete recommendations.
@@ -32,7 +32,7 @@ Classic tools can present any failed request as "not registered", producing **fa
 | **Independent verification (`--verify`)** | Every positive finding is checked again (with a module-specific verifier when available, otherwise by repeating the probe). Conflicts become `unknown / verification_conflict`. |
 | **Control probe (on for positives by default)** | For every positive result, a random control address that is almost certainly unregistered is sent to the same site. If the site reports the control as registered too, the endpoint is a wildcard and the result becomes `unknown / control_failed`. `--control` also applies this to negatives; `--no-control-positives` disables it. |
 | **Findings enrichment** | Metadata from confirmed accounts is parsed: usernames, names, phone/e-mail hints, profile links, avatars, bios, locations, dates, linked accounts and account details (status, follower counts, language/account type, etc.). |
-| **Username pivot** | The e-mail local part, its canonical alias and discovered usernames are scanned across a 3,588-site username catalogue (indirect signal, reported separately). |
+| **Username pivot** | The e-mail local part, its canonical alias and discovered usernames are scanned across a 5,789-site username catalogue (indirect signal, reported separately). |
 | **Platform alias merging** | Results for the same platform under different module names (`chess`/`chess_com`, `twitter`/`x`) are merged; no platform is reported twice. |
 | **Complete default output** | Standard scans show registered, unknown (reason + detail) and not-registered results by default; shorten with `--only-used`, `--no-show-unknown`, `--no-all`. |
 | **Domain intelligence** | RDAP registration data (registrar, creation/expiry dates, domain age, DNSSEC) and DNS security records (SPF, DMARC policy, nameservers). |
@@ -47,22 +47,15 @@ Classic tools can present any failed request as "not registered", producing **fa
 
 ## Installation
 
-Repository: `~/Passenger` — a ready-to-use virtual environment is installed, and the `passenger` command is on your PATH:
-
 ```bash
-cd ~/Passenger
-passenger version
-```
-
-Clean installation:
-
-```bash
-cd ~/Passenger
+git clone https://github.com/KadirKayacan/Passenger.git
+cd Passenger
 python3 -m venv .venv
 .venv/bin/pip install -e ".[all,dev]"        # native + user-scanner + holehe + curl_cffi + tests
 # Native-only installation:
-.venv/bin/pip install -e .                   # 40 native modules, no optional packs required
-ln -sf ~/Passenger/.venv/bin/passenger ~/.local/bin/passenger
+.venv/bin/pip install -e .                   # 41 native modules, no optional packs required
+ln -sf "$PWD/.venv/bin/passenger" ~/.local/bin/passenger
+passenger version
 ```
 
 Optional extras:
@@ -71,7 +64,7 @@ Optional extras:
 |---|---|
 | `pip install -e ".[userscanner]"` | `user-scanner` + `curl_cffi` (e-mail + username community catalogue + browser impersonation) |
 | `pip install -e ".[holehe]"` | `holehe` (77 legacy modules: 18 primary + 59 fallbacks) |
-| `pip install -e ".[all]"` | Everything (437 e-mail modules; MailAccess specs are bundled) |
+| `pip install -e ".[all]"` | Everything (438 e-mail modules; MailAccess/Maigret username catalogues are bundled) |
 
 ---
 
@@ -112,13 +105,13 @@ passenger user@example.com --sites instagram,pinterest,github,envato,codecademy 
 passenger user@example.com --categories social,development,identity,creator
 passenger user@example.com --include-adult          # adult sites excluded by default
 
-# Username pivot (3,588 extra platforms; indirect signal, separate section)
+# Username pivot (5,789 extra platforms; indirect signal, separate section)
 passenger scan user@example.com --usernames --only-used
 passenger scan user@example.com --usernames --username-categories development,social
 
 # Username-only scan (without an e-mail)
 passenger username johndoe --categories development,social
-passenger modules --kind username      # list the 3,588 username platforms
+passenger modules --kind username      # list the 5,789 username platforms
 passenger modules --kind email|username|all
 
 # Intrusive checks (may send a password-reset e-mail to existing accounts)
@@ -137,10 +130,10 @@ passenger cache clear
 ### Sample output
 
 ```text
-Passenger v1.7.0  ·  e-mail account footprint scanner
+Passenger v1.8.0  ·  e-mail account footprint scanner
 
 example@example.com
-canonical alias: example@example.com · 419 sites checked in 31.7s
+canonical alias: example@example.com · 420 sites checked in 31.7s
 ╭────────────────────────── Preflight intel ──────────────────────────╮
 │ mail routing: Google Workspace (gmail-smtp-in.l.google.com, …)      │
 ╰─────────────────────────────────────────────────────────────────────╯
@@ -219,7 +212,7 @@ Use `--only-used` for a short summary, and `--no-show-unknown` / `--no-all` to h
 7. **MX preflight.** If the domain has no MX/A record, scanning stops unless `--force` is passed.
 8. **Platform alias merging.** Modules covering the same platform under different names (`chess`/`chess_com`, `twitter`/`x`) are merged; conflicting outcomes are kept transparently in `extra.merged_from`.
 9. **Cross-pack fallback chain.** Same-name modules (`native → user-scanner → MailAccess → holehe`) become one composite check. If the primary is `unknown`/errors, the next pack is tried; `source` shows which pack actually answered and `extra.fallback` records why the primary failed. Positives are always accepted; however, a low-trust `holehe` negative does not overwrite a blocked primary (to avoid false negatives).
-10. **Live validation.** A full scan of a non-existent test address across 419 platforms produced **0 false positives**; a real test address returned 100+ confirmed records; the MailAccess forum pack produced 0 hits on the non-existent address and 17+ verified hits on the test address. Username catalogue scans with a random non-existent handle produced no false matches. **74 automated tests** verify the engine, bridges, parsers, assessment and outputs without network access.
+10. **Live validation.** A full scan of a non-existent test address across 420 platforms produced **0 false positives**; a real test address returned 100+ confirmed records; the MailAccess forum pack produced 0 hits on the non-existent address and 17+ verified hits on the test address. Username catalogue scans with a random non-existent handle produced no false matches; every bundled Maigret username entry was accepted only after hitting its claimed handle and missing its unclaimed control handle. **76 automated tests** verify the engine, bridges, parsers, assessment and outputs without network access.
 
 ### Confidence labels
 
@@ -231,7 +224,7 @@ Use `--only-used` for a short summary, and `--no-show-unknown` / `--no-all` to h
 
 ---
 
-## Native modules — 40
+## Native modules — 41
 
 Each live-tested, with precise parsing:
 
@@ -241,7 +234,7 @@ Each live-tested, with precise parsing:
 | Social | `twitter` (X), `instagram`, `discord`, `pinterest`, `snapchat`, `plurk` |
 | Developer | `github`, `replit`, `codepen`, `codecademy`, `hackerrank`, `huggingface`, `devrant` |
 | Business / CRM / freelance | `atlassian`, `hubspot`, `insightly`, `freelancer`, `coursera`, `anydo` |
-| Entertainment / media / creator | `disney`, `stremio`, `spotify`, `soundcloud`, `flickr` (gated) |
+| Entertainment / media / creator | `disney`, `stremio`, `spotify`, `soundcloud`, `bandlab`, `flickr` (gated) |
 | Gaming / fitness / community | `chess`, `myfitnesspal`, `nextdoor` |
 | Shopping / events / hosting | `envato`, `amazon`, `eventbrite`, `neocities` |
 | CMS / productivity / learning | `wordpress`, `notion`, `duolingo` |
@@ -261,6 +254,16 @@ If `user-scanner` is installed, its 213 active e-mail modules are loaded; after 
 - Module errors, rate limits and WAF responses become `unknown`, never negative.
 - `--proxy` applies to both `curl_cffi` and the modules' own `httpx` clients.
 - Disable with `--no-userscanner` or `--source native`.
+
+### Bundled username catalogues (5,789 platforms without extra installs)
+
+The username catalogue ships inside the package and always loads, even when the optional `user-scanner` package is not installed:
+
+- **`user-scanner` username pack** (2,274 non-adult / 2,297 with adult): optional runtime pack, MIT.
+- **MailAccess validated username catalogue** (`passenger/data/mailaccess_username_sites.json`): 2,265 entries, 1,316 new platforms after domain deduplication, MIT.
+- **Maigret validated username catalogue** (`passenger/data/maigret_username_sites.json`): 2,216 non-engine entries from [Maigret](https://github.com/soxoj/maigret) (MIT), each validated live against its claimed handle and unclaimed control handle; 2,201 new platforms after deduplication.
+
+Entries from all packs are deduplicated by domain. Username probes use `status_code`, `message`, `json` and `response_url` detectors with WAF/challenge guards, non-discriminating URL rejection and conservative confidence (0.68). HTTP 401/403/406/429/451 and 5xx responses are always inconclusive, never negatives.
 
 ### `holehe` bridge (77 modules: 18 primary + 59 fallbacks)
 
@@ -299,7 +302,7 @@ If a major platform appears missing or `unknown`, it is usually due to the platf
 
 ## Why are there "unknown" results?
 
-Passenger is precision-first: if a site does not give a **decisive** "registered" or "not registered" signal, the result is `unknown`; it is never converted into a negative by guesswork. A scan of a non-existent test address across 419 platforms produced:
+Passenger is precision-first: if a site does not give a **decisive** "registered" or "not registered" signal, the result is `unknown`; it is never converted into a negative by guesswork. A scan of a non-existent test address across 420 platforms produced:
 
 | Status | Before (v1.4) | Latest full scan (v1.5+) |
 |---|---:|---:|
@@ -387,9 +390,9 @@ When Gravatar is found, linked accounts, phones, URLs and photos from the profil
 
 ---
 
-## Username pivot — 3,588 additional platforms
+## Username pivot — 5,789 additional platforms
 
-The e-mail local part (`first.last+tag@…` → `first.last`, `firstlast`), its canonical form and **usernames discovered during the e-mail scan** (e.g. Gravatar/Duolingo/GitHub usernames) are scanned across a **3,588-platform** catalogue combining `user-scanner` (2,274) and the MailAccess validated username catalogue (1,314 new platforms; 2,265 validated entries deduplicated by domain). MailAccess entries support `status_code`, `message`, `json` and `response_url` detectors with WAF/challenge guards and non-discriminating URL rejection.
+The e-mail local part (`first.last+tag@…` → `first.last`, `firstlast`), its canonical form and **usernames discovered during the e-mail scan** (e.g. Gravatar/Duolingo/GitHub usernames) are scanned across a **5,789-platform** catalogue combining `user-scanner` (2,274), the MailAccess validated username catalogue (1,314 new platforms; 2,265 validated entries), and the validated Maigret catalogue (2,201 new platforms; 2,216 entries verified live and deduplicated by domain). Username entries support `status_code`, `message`, `json` and `response_url` detectors with WAF/challenge guards and non-discriminating URL rejection.
 
 This is an **indirect** signal — a handle may belong to someone else — so:
 - it is shown in a separate section (`Username-derived profiles`),
@@ -406,13 +409,13 @@ passenger scan user@example.com --usernames --only-used
 # Fast pivot limited by category
 passenger scan user@example.com --usernames --username-categories development,social
 
-# Direct username scan (3,588 sites, ~2-3 min, concurrency 40)
+# Direct username scan (5,789 sites, several minutes, concurrency 40)
 passenger username johndoe
 passenger username johndoe --sites github,instagram,reddit,steam,telegram
 passenger username johndoe --include-adult --categories social,community
 ```
 
-The adult category (25 modules) is excluded by default. A full username scan covers 3,588 sites and can take 2–3 minutes depending on network speed; use `--sites`, `--skip` and `--categories` to shorten it. `passenger modules --kind username` lists all username platforms.
+The adult category (40 modules) is excluded by default. A full username scan covers 5,789 sites and typically takes several minutes depending on network speed; use `--sites`, `--skip` and `--categories` to shorten it. `passenger modules --kind username` lists all username platforms.
 
 ---
 
@@ -504,7 +507,7 @@ async def site_name(ctx):
 | `-o FILE`, `--format json\|csv\|md\|html`, `--json`, `--html FILE`, `--csv FILE`, `--md FILE` | Report outputs |
 | `--fail-on-registered` | Exit code 2 if any account is confirmed |
 | `--no-color`, `--quiet`, `--no-progress` | Display |
-| `passenger username HANDLE ...` | 3,588-site username scan (`--sites`, `--skip`, `--categories`, `--include-adult`, `-o`, `--json`) |
+| `passenger username HANDLE ...` | 5,789-site username scan (`--sites`, `--skip`, `--categories`, `--include-adult`, `-o`, `--json`) |
 | `passenger modules --kind email\|username\|all` | List e-mail or username platform catalogues |
 | `passenger modules --no-progress` etc. | Module listing options |
 
@@ -530,21 +533,21 @@ passenger/
 ├── declarative.py         # JSON site definitions and rule engine
 ├── bridge_userscanner.py  # user-scanner e-mail bridge + blocklist
 ├── bridge_mailaccess.py   # MailAccess declarative e-mail spec engine (229 checks, multilingual login oracle)
-├── bridge_usernames.py    # username catalogue (user-scanner + MailAccess) + pivot engine
+├── bridge_usernames.py    # username catalogue (user-scanner + MailAccess + Maigret) + pivot engine
 ├── bridge_mailaccess_usernames.py  # MailAccess validated username probes
+├── bridge_maigret_usernames.py     # Maigret validated username probes
 ├── bridge_holehe.py       # holehe legacy bridge + blocklist
 ├── findings.py            # structured identity extraction from confirmed accounts
 ├── analysis.py            # correlations, explainable exposure score, recommendations
 ├── output.py              # Rich terminal output, JSON/CSV/MD/HTML exports
-├── modules/               # 40 native site modules (15 category files)
-└── data/                  # disposable domains + MailAccess e-mail & username specs
+├── modules/               # 41 native site modules (15 category files)
+└── data/                  # disposable domains + MailAccess e-mail/username specs + Maigret username catalogue
 ```
 
 ### Tests
 
 ```bash
-cd ~/Passenger
-.venv/bin/python -m pytest -q     # 74 tests
+.venv/bin/python -m pytest -q     # 76 tests
 ```
 
 Tests run without network access; `httpx.MockTransport` and fake modules verify the accuracy logic, verification/control probes, bridges, parsers, assessment and outputs. GitHub Actions runs the same test suite on Python 3.11, 3.12 and 3.13.
@@ -555,11 +558,11 @@ Tests run without network access; `httpx.MockTransport` and fake modules verify 
 
 - **Bot walls and rate limits:** Some sites block data-centre IPs. The result becomes `unknown`; this is accuracy protection, not a failure. Home network, lower `--concurrency` or `--proxy` improves success.
 - **Endpoint changes:** Sites can change flows. Passenger never counts an unrecognised response as negative; it returns `unsupported` / `ambiguous` / `module_error`. Modules need periodic maintenance.
-- **Community packs:** `user-scanner`, `holehe` and MailAccess specs remain under their own licences; Passenger presents them with conservative confidence and verification/control probes. For highest assurance use `--source native --paranoid`.
+- **Community packs:** `user-scanner`, `holehe`, MailAccess and Maigret data remain under their own licences; Passenger presents them with conservative confidence and verification/control probes. For highest assurance use `--source native --paranoid`.
 - **Account creation is never intended:** Modules never try to create real accounts; registration-endpoint modules send deliberately invalid/blank credentials.
 - **Assessment score:** An explainable heuristic for prioritisation, not a definitive legal/security risk verdict. Factors and points are listed explicitly in reports.
 - **RDAP/DNS:** Some TLDs have no RDAP service or incomplete DNS records; corresponding fields remain empty and the score is unaffected.
-- **Username pivots:** Username matches do not prove e-mail registration; they are reported separately with lower confidence. A full username scan covers 3,588 sites and may take 2–3 minutes; use category/site filters to speed it up.
+- **Username pivots:** Username matches do not prove e-mail registration; they are reported separately with lower confidence. A full username scan covers 5,789 sites and may take several minutes; use category/site filters to speed it up.
 - **Cache behaviour:** Rate limits, bot walls, timeouts, network errors and control failures are not cached; they are retried on the next scan. Definitive results (`registered` / `not_registered` / verified `unknown`) are served from cache for the TTL.
 - **Legal/ethical use:** Scan only addresses you are authorised to investigate. While usage is legally permitted, please respect privacy and terms of service.
 
@@ -568,6 +571,7 @@ Tests run without network access; `httpx.MockTransport` and fake modules verify 
 - [user-scanner](https://github.com/kaifcodec/user-scanner) — MIT-licensed, 210+ active e-mail and 2,200+ username modules and browser-impersonation approach.
 - [holehe](https://github.com/megadose/holehe) — optional legacy module pack.
 - [MailAccess](https://github.com/KatrielMoses/MailAccess) (MIT) — 229 declarative e-mail existence checks (forums, Steam, edX, Femometer, My Period Tracker, etc.), validated username catalogue and multilingual login-oracle approach.
+- [Maigret](https://github.com/soxoj/maigret) (MIT) — public username-site catalogue; 2,216 non-engine entries were adapted and live-validated for the bundled username pack. BandLab's public availability endpoint was validated against independent open-source implementations (MailHawk, MIT).
 - [curl_cffi](https://github.com/lexiforest/curl_cffi) — browser TLS fingerprint impersonation.
 - [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) — CC0 disposable domain list.
 - Open-source OSINT community (blackbird, OSINTsweep and others) — inspiration for some public endpoint techniques; Passenger code and accuracy engine belong to this project.

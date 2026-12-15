@@ -1,4 +1,4 @@
-"""Optional bridge for user-scanner's 2,200+ username module pack.
+"""Username probe engine for bundled MailAccess/Maigret catalogues and user-scanner.
 
 Username probes are an *indirect* pivot: they check whether a handle derived
 from the e-mail local part exists on a platform. A hit does not prove the
@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from .bridge_maigret_usernames import load_maigret_username_entries
 from .bridge_mailaccess_usernames import (
     configure_mailaccess_usernames,
     load_mailaccess_username_entries,
@@ -77,12 +78,15 @@ _entries_cache: list[UsernameEntry] | None = None
 
 
 def username_scanner_available() -> bool:
-    if not userscanner_available():
-        return False
-    try:
-        return importlib.util.find_spec("user_scanner.user_scan") is not None
-    except Exception:
-        return False
+    # Bundled MailAccess and Maigret username catalogues always ship with the
+    # package; user-scanner adds another optional layer when installed.
+    if userscanner_available():
+        try:
+            if importlib.util.find_spec("user_scanner.user_scan") is not None:
+                return True
+        except Exception:
+            pass
+    return True
 
 
 def _extract_domain(source: str, site_name: str) -> str:
@@ -178,6 +182,15 @@ def load_username_entries(*, include_adult: bool = True) -> list[UsernameEntry]:
         try:
             entries.extend(
                 load_mailaccess_username_entries(
+                    exclude_domains=existing_domains, include_adult=True
+                )
+            )
+        except Exception:
+            pass
+        existing_domains = {entry.spec.domain.lower() for entry in entries}
+        try:
+            entries.extend(
+                load_maigret_username_entries(
                     exclude_domains=existing_domains, include_adult=True
                 )
             )

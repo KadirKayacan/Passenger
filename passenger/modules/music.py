@@ -125,3 +125,53 @@ async def soundcloud(ctx: CheckContext):
             evidence=f"soundcloud:{r.status_code}",
         )
     return ctx.unknown(f"unexpected SoundCloud response (HTTP {r.status_code})", reason="ambiguous")
+
+
+@site(
+    "bandlab",
+    "bandlab.com",
+    "music",
+    "availability_api",
+    "BandLab public signup e-mail validation endpoint.",
+    base_confidence=0.94,
+)
+async def bandlab(ctx: CheckContext):
+    r = await ctx.client.get(
+        "https://www.bandlab.com/api/v1.3/validation/user",
+        params={"email": ctx.email},
+        headers={
+            "Accept": "application/json",
+            "Referer": "https://www.bandlab.com/",
+            "Origin": "https://www.bandlab.com",
+        },
+    )
+    guarded = ctx.guard(r, what="BandLab")
+    if guarded:
+        return guarded
+    data = ctx.json(r)
+    if (
+        r.status_code != 200
+        or not isinstance(data, dict)
+        or not isinstance(data.get("isAvailable"), bool)
+    ):
+        return ctx.unknown(
+            f"unexpected BandLab response (HTTP {r.status_code})",
+            reason="ambiguous",
+        )
+    if data.get("isValid") is False:
+        return ctx.unknown(
+            "BandLab rejected the address as invalid; not a clear availability verdict",
+            reason="ambiguous",
+            evidence="bandlab:isValid=false",
+        )
+    if data["isAvailable"] is True:
+        return ctx.not_registered(
+            "e-mail available on BandLab (no account)",
+            confidence=0.92,
+            evidence="bandlab:isAvailable=true",
+        )
+    return ctx.registered(
+        "e-mail already registered with BandLab",
+        confidence=0.94,
+        evidence="bandlab:isAvailable=false",
+    )

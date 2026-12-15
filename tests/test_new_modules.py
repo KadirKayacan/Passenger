@@ -57,3 +57,32 @@ def test_flickr_is_listed_and_gated(capsys):
     assert main(["modules", "--no-holehe", "--no-userscanner", "--no-mailaccess", "--json"]) == 0
     names = {m["name"] for m in json.loads(capsys.readouterr().out)}
     assert "flickr" in names
+
+
+async def test_bandlab_native_module():
+    entry = ENTRIES["bandlab"]
+    assert entry.spec.source == "native"
+    state = {"body": {"isValid": True, "isAvailable": False}, "status": 200}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1.3/validation/user"
+        assert request.url.params["email"] == "user@example.com"
+        return httpx.Response(state["status"], json=state["body"])
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            ctx = CheckContext("user@example.com", client, spec=entry.spec)
+            return await entry.check(ctx)
+
+    assert (await run()).status == Status.REGISTERED
+    state["body"] = {"isValid": True, "isAvailable": True}
+    free = await run()
+    assert free.status == Status.NOT_REGISTERED
+    state["body"] = {"isValid": False, "isAvailable": True}
+    assert (await run()).status == Status.UNKNOWN
+    state["body"] = {"unexpected": True}
+    assert (await run()).status == Status.UNKNOWN
+    state["body"] = {}
+    state["status"] = 429
+    limited = await run()
+    assert limited.status == Status.UNKNOWN and limited.reason == "rate_limited"

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.0
+
+- Added a live-validated Maigret username catalogue (`passenger/data/maigret_username_sites.json`):
+  +2,201 new non-adult username platforms (2,216 entries, each accepted only after
+  hitting its claimed handle and missing its unclaimed control handle). Username
+  catalogue is now 5,789 platforms non-adult / 5,829 including adult; supported
+  checks overall are 6,200+.
+- Bundled username catalogues (MailAccess + Maigret) now load even without the
+  optional `user-scanner` package; `passenger username` and `--usernames` work
+  out of the box, and `passenger modules --kind username` lists all platforms.
+- Hardened username classification: HTTP 401/403/406/429/451 and 5xx responses
+  are always inconclusive, never converted into false negatives.
+- Added native BandLab e-mail availability module (422 default e-mail modules /
+  438 including adult; 436 / 420 unique platforms after alias merging).
+- Updated documentation, third-party notices and attribution; 76 automated tests.
+
 ## 1.7.0
 
 - Added MailAccess validated username catalogue (+1,314 new username platforms in
