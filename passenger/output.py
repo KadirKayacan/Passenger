@@ -15,16 +15,19 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from . import __version__
+from . import __developer__, __url__, __version__
 from .findings import GROUP_LABELS
 from .models import CheckResult, ScanReport, Status
 
 STATUS_ICON = {
-    Status.REGISTERED: "✅",
-    Status.UNKNOWN: "❔",
-    Status.ERROR: "⚠️",
-    Status.NOT_REGISTERED: "➖",
+    Status.REGISTERED: "✓",
+    Status.UNKNOWN: "?",
+    Status.ERROR: "!",
+    Status.NOT_REGISTERED: "✗",
 }
+
+_PANEL_BORDER = "bright_black"
+_ACCENT = "bold cyan"
 
 REASON_LABELS = {
     "rate_limited": "rate limited",
@@ -66,15 +69,25 @@ def detail_text(result: CheckResult) -> str:
 
 def print_header(console: Console) -> None:
     title = Text()
-    title.append("Passenger", style="bold cyan")
+    title.append("Passenger", style="bold bright_cyan")
     title.append(f" v{__version__}", style="dim")
-    title.append("  ·  e-mail account footprint scanner", style="dim")
+    title.append("  ·  ", style="bright_black")
+    title.append("e-mail account footprint scanner", style="dim")
     console.print(title)
+    credit = Text()
+    credit.append("by ", style="dim")
+    credit.append(__developer__, style="bold magenta")
+    credit.append("  ·  ", style="bright_black")
+    credit.append(__url__.removeprefix("https://"), style="dim cyan")
+    console.print(credit)
 
 
 def print_scan_header(console: Console, report: ScanReport) -> None:
     console.print()
-    console.print(f"[bold]{rich_escape(report.email)}[/bold]")
+    target = Text()
+    target.append("Target  ", style="dim")
+    target.append(report.email, style="bold bright_white")
+    console.print(target)
     meta: list[str] = []
     mode = report.options.get("mode")
     if mode == "username":
@@ -94,7 +107,12 @@ def print_scan_header(console: Console, report: ScanReport) -> None:
         meta.append(f"{len(report.results)} sites checked in {report.duration_s:.1f}s")
         if report.username_results:
             meta.append(f"{len(report.username_results)} username-derived hit(s)")
-    console.print("[dim]" + " · ".join(meta) + "[/dim]")
+        if report.options.get("verify"):
+            meta.append("verification on")
+        if report.options.get("control"):
+            meta.append("control probes on")
+    if meta:
+        console.print(Text("        " + " · ".join(meta), style="dim"))
 
 
 def print_intel(console: Console, intel: dict[str, Any]) -> None:
@@ -186,98 +204,162 @@ def print_intel(console: Console, intel: dict[str, Any]) -> None:
             lines.append("breaches: none found")
 
     if lines:
-        console.print(Panel("\n".join(lines), title="[bold]Preflight intel[/bold]", box=box.ROUNDED, padding=(0, 1)))
+        console.print(Panel(
+            "\n".join(lines),
+            title=f"[{_ACCENT}]Preflight intel[/{_ACCENT}]",
+            box=box.ROUNDED,
+            border_style=_PANEL_BORDER,
+            padding=(0, 1),
+        ))
+
+
+def _append_source(cell: Text, result: CheckResult) -> None:
+    if result.source and result.source not in ("native", "declarative"):
+        cell.append(f"  · {result.source}", style="dim")
+
+
+def _confidence_text(confidence: float) -> Text:
+    pct = int(round(confidence * 100))
+    if confidence >= 0.8:
+        style = "green"
+    elif confidence >= 0.55:
+        style = "yellow"
+    else:
+        style = "red"
+    return Text(f"{pct}%", style=style)
 
 
 def _registered_table(results: list[CheckResult]) -> Table:
-    table = Table(box=box.SIMPLE_HEAVY, expand=True, show_lines=False, padding=(0, 1))
+    table = Table(
+        box=box.SIMPLE_HEAD,
+        expand=True,
+        show_lines=False,
+        padding=(0, 1),
+        header_style="bold",
+        border_style=_PANEL_BORDER,
+    )
     table.add_column("Site", style="bold green", no_wrap=True)
-    table.add_column("Cat", style="dim", no_wrap=True)
-    table.add_column("Conf", justify="right", no_wrap=True)
-    table.add_column("Verified", justify="center", no_wrap=True)
-    table.add_column("Source", style="dim", no_wrap=True)
-    table.add_column("Details", overflow="fold")
+    table.add_column("Category", style="dim", no_wrap=True)
+    table.add_column("Confidence", justify="right", no_wrap=True)
+    table.add_column("Details", overflow="fold", ratio=1)
     for r in results:
-        conf = f"{int(round(r.confidence * 100))}%"
-        verified = "✔" if r.verified else ("cached" if r.cached else "–")
-        source = r.source + (" · cache" if r.cached else "")
+        site = Text(r.site, style="bold green")
+        if r.verified:
+            site.append(" ✓", style="green")
+        elif r.cached:
+            site.append(" ↻", style="dim")
+        details = Text(detail_text(r))
+        _append_source(details, r)
         table.add_row(
-            rich_escape(r.site),
-            rich_escape(r.category),
-            conf,
-            verified,
-            rich_escape(source),
-            rich_escape(detail_text(r)),
+            site,
+            Text(r.category),
+            _confidence_text(r.confidence),
+            details,
         )
     return table
 
 
 def _unknown_table(results: list[CheckResult]) -> Table:
-    table = Table(box=box.SIMPLE, expand=True, show_lines=False, padding=(0, 1))
+    table = Table(
+        box=box.SIMPLE_HEAD,
+        expand=True,
+        show_lines=False,
+        padding=(0, 1),
+        header_style="bold",
+        border_style=_PANEL_BORDER,
+    )
     table.add_column("Site", style="yellow", no_wrap=True)
-    table.add_column("Cat", style="dim", no_wrap=True)
     table.add_column("Reason", no_wrap=True)
-    table.add_column("Source", style="dim", no_wrap=True)
-    table.add_column("Details", overflow="fold")
+    table.add_column("Details", overflow="fold", ratio=1)
     for r in results:
+        details = Text(detail_text(r))
+        _append_source(details, r)
         table.add_row(
-            rich_escape(r.site),
-            rich_escape(r.category),
-            rich_escape(reason_label(r.reason)),
-            rich_escape(r.source),
-            rich_escape(detail_text(r)),
+            Text(r.site, style="yellow"),
+            Text(reason_label(r.reason), style="yellow"),
+            details,
         )
     return table
 
 
 def _negative_table(results: list[CheckResult]) -> Table:
-    table = Table(box=box.SIMPLE, expand=True, show_lines=False, padding=(0, 1))
-    table.add_column("Site", style="magenta", no_wrap=True)
-    table.add_column("Cat", style="dim", no_wrap=True)
-    table.add_column("Conf", justify="right", no_wrap=True)
-    table.add_column("Source", style="dim", no_wrap=True)
-    table.add_column("Details", overflow="fold")
+    grouped: dict[str, list[str]] = {}
     for r in results:
-        table.add_row(
-            rich_escape(r.site),
-            rich_escape(r.category),
-            f"{int(round(r.confidence * 100))}%",
-            rich_escape(r.source),
-            rich_escape(detail_text(r)),
-        )
+        grouped.setdefault(r.category or "other", []).append(r.site)
+    table = Table(
+        box=box.SIMPLE_HEAD,
+        expand=True,
+        show_lines=False,
+        padding=(0, 1),
+        header_style="bold",
+        border_style=_PANEL_BORDER,
+    )
+    table.add_column("Category", style="dim", no_wrap=True)
+    table.add_column("Not registered sites", style="magenta", overflow="fold", ratio=1)
+    for category, sites in sorted(grouped.items(), key=lambda x: (-len(x[1]), x[0])):
+        table.add_row(Text(category), Text(", ".join(sorted(sites)), style="magenta"))
     return table
+
+
+def _aligned_panel(title: str, rows: list[tuple[str, Text | list[Text]]]) -> Panel:
+    if not rows:
+        rows = [("", Text(""))]
+    width = max(len(label) for label, _ in rows)
+    body = Text()
+    first = True
+    for label, value in rows:
+        lines = value if isinstance(value, list) else [value]
+        for idx, line_value in enumerate(lines):
+            if not first:
+                body.append("\n")
+            first = False
+            if label and idx == 0:
+                body.append(label.ljust(width), style=_ACCENT)
+                body.append("  ")
+            else:
+                body.append(" " * (width + 2))
+            body.append_text(line_value)
+    return Panel(
+        body,
+        title=f"[{_ACCENT}]{rich_escape(title)}[/{_ACCENT}]",
+        box=box.ROUNDED,
+        border_style=_PANEL_BORDER,
+        padding=(0, 1),
+    )
+
+
+def _section(console: Console, label: str, count: int, style: str, *, note: str | None = None) -> None:
+    line = Text()
+    line.append("▸ ", style=style)
+    line.append(f"{label} ({count})", style=f"bold {style}")
+    if note:
+        line.append(f"  {note}", style="dim")
+    console.print()
+    console.print(line)
 
 
 def print_findings(console: Console, findings: dict[str, Any], *, max_per_group: int | None = None) -> None:
     if not findings:
         return
-    lines: list[str] = []
+    rows: list[tuple[str, Text]] = []
     for group, label in GROUP_LABELS.items():
         items = findings.get(group) or []
         if not items:
             continue
-        rendered: list[str] = []
         shown = items if not max_per_group else items[:max_per_group]
-        for item in shown:
-            value = rich_escape(str(item.get("value", "")))
+        value = Text()
+        for idx, item in enumerate(shown):
+            if idx:
+                value.append("  ·  ", style="bright_black")
+            value.append(str(item.get("value", "")))
             sources = item.get("sources") or []
             if sources:
-                rendered.append(f"{value} [dim]({rich_escape(', '.join(map(str, sources[:6])))})[/dim]")
-            else:
-                rendered.append(value)
-        line = f"[bold]{rich_escape(label)}:[/bold] " + "  ·  ".join(rendered)
+                value.append(f" ({', '.join(map(str, sources[:6]))})", style="dim")
         if max_per_group and len(items) > max_per_group:
-            line += f" [dim]… +{len(items) - max_per_group} more[/dim]"
-        lines.append(line)
-    if lines:
-        console.print(
-            Panel(
-                "\n".join(lines),
-                title="[bold]Discovered details[/bold]",
-                box=box.ROUNDED,
-                padding=(0, 1),
-            )
-        )
+            value.append(f"  … +{len(items) - max_per_group} more", style="dim")
+        rows.append((label, value))
+    if rows:
+        console.print(_aligned_panel("Discovered details", rows))
 
 
 def print_username_section(
@@ -292,49 +374,70 @@ def print_username_section(
     sites = meta.get("sites", 0)
     errors = meta.get("errors") or {}
     handle_label = ", ".join("@" + str(h) for h in handles)
-    console.print()
-    console.print(
-        f"[bold cyan]Username-derived profiles ({len(results)})[/bold cyan] "
-        f"[dim]— {checked} probes across {sites} sites for {rich_escape(handle_label)}[/dim]"
+    _section(
+        console,
+        "Username-derived profiles",
+        len(results),
+        "cyan",
+        note=f"{checked} probes across {sites} sites for {handle_label}",
     )
     if results:
-        table = Table(box=box.SIMPLE_HEAVY, expand=True, show_lines=False, padding=(0, 1))
+        table = Table(
+            box=box.SIMPLE_HEAD,
+            expand=True,
+            show_lines=False,
+            padding=(0, 1),
+            header_style="bold",
+            border_style=_PANEL_BORDER,
+        )
         table.add_column("Site", style="bold cyan", no_wrap=True)
         table.add_column("Handle", style="green", no_wrap=True)
-        table.add_column("Cat", style="dim", no_wrap=True)
-        table.add_column("Profile / Details", overflow="fold")
+        table.add_column("Category", style="dim", no_wrap=True)
+        table.add_column("Profile / Details", overflow="fold", ratio=1)
         for r in results:
             handle = str((r.extra or {}).get("username", ""))
             table.add_row(
-                rich_escape(r.site),
-                "@" + rich_escape(handle),
-                rich_escape(r.category),
-                rich_escape(detail_text(r)),
+                Text(r.site, style="bold cyan"),
+                Text("@" + handle, style="green"),
+                Text(r.category),
+                Text(detail_text(r)),
             )
         console.print(table)
         console.print(
-            "[dim]Username matches are indirect signals (a handle can belong to someone else); "
-            "they are kept separate from e-mail-confirmed results.[/dim]"
+            Text(
+                "Indirect signal: a handle may belong to someone else; kept separate from e-mail-confirmed results.",
+                style="dim",
+            )
         )
     if errors:
         summary = ", ".join(
-            f"{reason_label(k)}: {v}" for k, v in sorted(errors.items(), key=lambda x: -x[1])[:4]
+            f"{reason_label(k)} {v}" for k, v in sorted(errors.items(), key=lambda x: -x[1])[:4]
         )
-        console.print(f"[dim]Unavailable username probes: {rich_escape(summary)}[/dim]")
+        console.print(Text(f"Unavailable username probes: {summary}", style="dim"))
 
 
 def print_assessment(console: Console, assessment: dict[str, Any]) -> None:
     if not assessment:
         return
     risk = assessment.get("risk") or {}
-    lines: list[str] = []
-    n = assessment.get("registered", 0)
-    lines.append(
-        f"[bold]Exposure heuristic:[/bold] {rich_escape(str(risk.get('level', '?')).upper())} "
-        f"({risk.get('score', 0)}/100) · {n} confirmed account(s) · "
-        f"identity link: {rich_escape(str(assessment.get('identity_link', 'none')))} · "
-        f"confidence: {rich_escape(str(risk.get('confidence', 'high')))}"
+    level = str(risk.get("level", "?")).upper()
+    level_style = {
+        "LOW": "bold green",
+        "MODERATE": "bold yellow",
+        "ELEVATED": "bold dark_orange",
+        "HIGH": "bold red",
+    }.get(level, "bold")
+    exposure = Text()
+    exposure.append(level, style=level_style)
+    exposure.append(f"  {risk.get('score', 0)}/100", style="bold")
+    exposure.append(
+        f"  ·  {assessment.get('registered', 0)} confirmed · "
+        f"identity link: {assessment.get('identity_link', 'none')} · "
+        f"confidence: {risk.get('confidence', 'high')}",
+        style="dim",
     )
+    rows: list[tuple[str, Text]] = [("Exposure heuristic", exposure)]
+
     correlations = assessment.get("correlations") or []
     if correlations:
         labels = {
@@ -344,42 +447,36 @@ def print_assessment(console: Console, assessment: dict[str, Any]) -> None:
             "avatars": "avatar",
             "linked_accounts": "linked",
         }
-        parts: list[str] = []
+        corr_lines: list[Text] = []
         for corr in correlations[:4]:
             label = labels.get(str(corr.get("type")), str(corr.get("type")))
             sites = ", ".join(map(str, (corr.get("sites") or [])[:4]))
-            parts.append(
-                f"{label} {rich_escape(str(corr.get('value')))} on {corr.get('site_count')} sites "
-                f"[dim]({rich_escape(sites)})[/dim]"
-            )
-        lines.append("[bold]Correlations:[/bold] " + " · ".join(parts))
+            line = Text()
+            line.append("• ", style="bright_black")
+            line.append(f"{label} {corr.get('value')} on {corr.get('site_count')} sites")
+            line.append(f"  ({sites})", style="dim")
+            corr_lines.append(line)
+        rows.append(("Correlations", corr_lines))
+
     factors = risk.get("factors") or []
     if factors:
-        lines.append(
-            "[bold]Score factors:[/bold] "
-            + " · ".join(
-                f"{rich_escape(str(f.get('label')))} +{f.get('points')} "
-                f"[dim]({rich_escape(str(f.get('detail')))})[/dim]"
-                for f in factors
-            )
-        )
+        factor_lines: list[Text] = []
+        for factor in factors:
+            line = Text()
+            line.append("• ", style="bright_black")
+            line.append(f"{factor.get('label')} +{factor.get('points')}")
+            line.append(f"  ({factor.get('detail')})", style="dim")
+            factor_lines.append(line)
+        rows.append(("Score factors", factor_lines))
+
     recommendations = assessment.get("recommendations") or []
     if recommendations:
-        lines.append(
-            "[bold]Recommendations:[/bold] "
-            + "  ".join(
-                f"{idx + 1}) {rich_escape(str(text))}"
-                for idx, text in enumerate(recommendations[:4])
-            )
-        )
-    console.print(
-        Panel(
-            "\n".join(lines),
-            title="[bold]Assessment[/bold]",
-            box=box.ROUNDED,
-            padding=(0, 1),
-        )
-    )
+        rec_lines: list[Text] = []
+        for idx, text in enumerate(recommendations[:4]):
+            rec_lines.append(Text(f"{idx + 1}) {text}"))
+        rows.append(("Recommendations", rec_lines))
+
+    console.print(_aligned_panel("Assessment", rows))
 
 
 def print_report(
@@ -404,16 +501,17 @@ def print_report(
     errors = [r for r in results if r.status == Status.ERROR]
     negative = [r for r in results if r.status == Status.NOT_REGISTERED]
 
-    console.print()
     reg_label = "Found profiles" if mode else "Registered"
     if registered:
-        console.print(f"[bold green]{reg_label} ({len(registered)})[/bold green]")
+        _section(console, reg_label, len(registered), "green")
         console.print(_registered_table(registered))
     else:
-        console.print(
-            f"[bold green]{reg_label} (0)[/bold green] [dim]— "
-            + ("no profiles matched" if mode else "no confirmed accounts found")
-            + "[/dim]"
+        _section(
+            console,
+            reg_label,
+            0,
+            "green",
+            note="no profiles matched" if mode else "no confirmed accounts found",
         )
 
     findings = report.findings()
@@ -437,57 +535,75 @@ def print_report(
             from collections import Counter
 
             breakdown = Counter(reason_label(r.reason) for r in pending)
-            reason_line = " · ".join(
-                f"{rich_escape(label)} {count}" for label, count in breakdown.most_common()
+            reason_line = "  ·  ".join(
+                f"{label} {count}" for label, count in breakdown.most_common()
             )
-            console.print(
-                f"\n[bold yellow]Unknown / not verifiable ({len(pending)})[/bold yellow]"
-            )
-            console.print(f"[dim]Reasons: {reason_line}[/dim]")
+            _section(console, "Unknown / not verifiable", len(pending), "yellow")
+            console.print(Text("  Reasons  " + reason_line, style="dim"))
             if show_unknown:
                 console.print(_unknown_table(pending))
             else:
-                names = ", ".join(rich_escape(r.site) for r in pending)
-                console.print(f"[dim]Sites: {names}[/dim]")
-                console.print("[dim]  (use --show-unknown for details or --proxy for blocked hosts)[/dim]")
+                names = ", ".join(r.site for r in pending)
+                console.print(Text(f"  Sites: {names}", style="dim"))
+                console.print(Text("  (use --show-unknown for details or --proxy for blocked hosts)", style="dim"))
 
         if show_all and negative:
-            console.print(f"\n[bold magenta]Not registered ({len(negative)})[/bold magenta]")
+            _section(console, "Not registered", len(negative), "magenta")
             console.print(_negative_table(negative))
         elif negative:
-            console.print(
-                f"\n[bold magenta]Not registered ({len(negative)})[/bold magenta] "
-                "[dim]— use --all to list them[/dim]"
+            _section(
+                console,
+                "Not registered",
+                len(negative),
+                "magenta",
+                note="use --all to list them",
             )
 
     counts = report.counts()
+    console.print()
+    console.rule(style="bright_black")
+    summary = Text()
+    summary.append("Summary  ", style="bold")
     if mode:
         umeta = report.username_meta or {}
-        summary = f"[green]found profiles {counts.get('registered', 0)}[/green]"
-        summary += f" · [dim]{umeta.get('checked', 0)} probes[/dim]"
+        summary.append("✓ ", style="green")
+        summary.append(f"found profiles {counts.get('registered', 0)}", style="green")
+        summary.append(f"  ·  {umeta.get('checked', 0)} probes", style="dim")
         err_total = sum((umeta.get("errors") or {}).values())
         if err_total:
-            summary += f" · [yellow]unavailable {err_total}[/yellow]"
+            summary.append(f"  ·  ! unavailable {err_total}", style="yellow")
     else:
-        summary = (
-            f"[green]registered {counts.get('registered', 0)}[/green] · "
-            f"[magenta]not registered {counts.get('not_registered', 0)}[/magenta] · "
-            f"[yellow]unknown {counts.get('unknown', 0)}[/yellow]"
-        )
+        summary.append("✓ ", style="green")
+        summary.append(f"registered {counts.get('registered', 0)}", style="green")
+        summary.append("  ·  ", style="bright_black")
+        summary.append("✗ ", style="magenta")
+        summary.append(f"not registered {counts.get('not_registered', 0)}", style="magenta")
+        summary.append("  ·  ", style="bright_black")
+        summary.append("? ", style="yellow")
+        summary.append(f"unknown {counts.get('unknown', 0)}", style="yellow")
         if counts.get("error", 0):
-            summary += f" · [red]errors {counts['error']}[/red]"
+            summary.append("  ·  ", style="bright_black")
+            summary.append("! ", style="red")
+            summary.append(f"errors {counts['error']}", style="red")
         if report.username_results:
-            summary += f" · [cyan]username hits {len(report.username_results)}[/cyan]"
-        if report.options.get("verify"):
-            summary += " · verification on"
-        if report.options.get("control"):
-            summary += " · control probes on"
-    console.print()
-    console.print(Panel(summary, box=box.ROUNDED, padding=(0, 1), title="[bold]Summary[/bold]"))
+            summary.append("  ·  ", style="bright_black")
+            summary.append(f"username hits {len(report.username_results)}", style="cyan")
+    console.print(summary)
+    footer = Text()
+    footer.append(f"Passenger v{__version__}", style="dim")
+    footer.append("  ·  by ", style="dim")
+    footer.append(__developer__, style="bold magenta")
+    console.print(footer)
 
 
 def print_modules(console: Console, entries: Iterable[Any], *, show_all: bool = False) -> None:
-    table = Table(box=box.SIMPLE_HEAVY, expand=True, show_lines=False)
+    table = Table(
+        box=box.SIMPLE_HEAD,
+        expand=True,
+        show_lines=False,
+        header_style="bold",
+        border_style=_PANEL_BORDER,
+    )
     table.add_column("Site", style="bold cyan", no_wrap=True)
     table.add_column("Domain", no_wrap=True)
     table.add_column("Category", no_wrap=True)
@@ -556,6 +672,7 @@ def write_markdown(report: ScanReport, path: str | Path) -> None:
     lines: list[str] = []
     lines.append(f"# Passenger report — {report.email}")
     lines.append("")
+    lines.append(f"_Passenger v{__version__} · by {__developer__}_")
     lines.append(f"- Scanned: {report.started_at}")
     lines.append(f"- Duration: {report.duration_s:.1f}s")
     lines.append(f"- Sites checked: {len(report.results)}")
@@ -1032,7 +1149,7 @@ def write_html(report: ScanReport, path: str | Path) -> None:
 </tbody>
 </table>
 </div>
-<footer>Passenger v{__version__} · precision-first OSINT: “unknown” results were blocked, rate limited, ambiguous or failed verification and are never counted as negatives. Username-derived profiles are indirect handle matches and are not e-mail-confirmed. Only scan addresses you are authorised to investigate.</footer>
+<footer>Passenger v{__version__} · by {__developer__} · precision-first OSINT: “unknown” results were blocked, rate limited, ambiguous or failed verification and are never counted as negatives. Username-derived profiles are indirect handle matches and are not e-mail-confirmed. Only scan addresses you are authorised to investigate.</footer>
 </div>
 <script>{_HTML_SCRIPT}</script>
 </body>

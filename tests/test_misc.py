@@ -106,8 +106,20 @@ def test_console_report_sections_and_escaping():
     assert "chess" in text
     assert "Unknown / not verifiable (2)" in text
     assert "Not registered (1)" in text
+    assert "spotify" in text
     assert "Summary" in text
     assert "<legacy & found>" in text
+    assert "@kadirkayacan" in text
+
+
+def test_console_header_has_developer_credit():
+    buffer = io.StringIO()
+    console = Console(file=buffer, no_color=True, width=120, force_terminal=False)
+    output.print_header(console)
+    text = buffer.getvalue()
+    assert "Passenger" in text
+    assert "@kadirkayacan" in text
+    assert "github.com/KadirKayacan/Passenger" in text
 
 
 def test_console_report_only_used_hides_other_sections():
@@ -162,7 +174,9 @@ def test_holehe_bridge_skips_blocklisted_and_colliding_sites():
 
 def test_cli_version_modules_and_validation(capsys):
     assert main(["version"]) == 0
-    assert "Passenger" in capsys.readouterr().out
+    version_out = capsys.readouterr().out
+    assert "Passenger" in version_out
+    assert "@kadirkayacan" in version_out
 
     assert main(["modules", "--no-holehe", "--no-userscanner", "--no-mailaccess", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)

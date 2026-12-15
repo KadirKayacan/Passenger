@@ -23,7 +23,7 @@ from rich.progress import (
 )
 from rich.markup import escape as rich_escape
 
-from . import __version__
+from . import __developer__, __version__
 from . import impersonate, output
 from .bridge_holehe import holehe_available, load_holehe_entries
 from .bridge_mailaccess import load_mailaccess_entries
@@ -130,7 +130,7 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--version", action="version", version=f"Passenger {__version__}")
+    parser.add_argument("--version", action="version", version=f"Passenger {__version__} · by {__developer__}")
     sub = parser.add_subparsers(dest="command")
 
     # --- scan ---------------------------------------------------------
@@ -826,7 +826,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     if args.command == "version":
-        print(f"Passenger {__version__}")
+        print(f"Passenger {__version__} · by {__developer__}")
         return 0
 
     no_color = bool(getattr(args, "no_color", False))

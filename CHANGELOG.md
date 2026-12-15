@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.1
+
+- Redesigned the terminal scan report: simpler tables, compact category-grouped
+  not-registered list, aligned findings/assessment panels, one-line summary,
+  and a cleaner header.
+- Added developer credit **@kadirkayacan** to the terminal header/footer, the
+  `version` command, Markdown reports and HTML report footer.
+- 77 automated tests.
+
 ## 1.8.0
 
 - Added a live-validated Maigret username catalogue (`passenger/data/maigret_username_sites.json`):

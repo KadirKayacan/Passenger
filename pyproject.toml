@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "passenger"
-version = "1.8.0"
+version = "1.8.1"
 description = "Passenger — high-precision email account footprint scanner (OSINT)"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -3,7 +3,7 @@
 [![CI](https://github.com/KadirKayacan/Passenger/actions/workflows/ci.yml/badge.svg)](https://github.com/KadirKayacan/Passenger/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Passenger** is a precision-first OSINT scanner for mapping where an e-mail address is registered and for extracting and assessing identity intelligence from confirmed accounts. It supports **6,200+ platform checks**:
+**Passenger** is a precision-first OSINT scanner for mapping where an e-mail address is registered and for extracting and assessing identity intelligence from confirmed accounts. It supports **6,200+ platform checks**. Developed by [@kadirkayacan](https://github.com/KadirKayacan).
 
 - **422 e-mail-based modules** by default (438 including adult sites) — **436 unique e-mail platforms** after alias merging (420 by default):
   - **41 high-confidence native modules**, each live-tested with its own verification logic (the Flickr password-reset module is gated behind `--include-intrusive`).
@@ -130,48 +130,60 @@ passenger cache clear
 ### Sample output
 
 ```text
-Passenger v1.8.0  ·  e-mail account footprint scanner
+Passenger v1.8.1  ·  e-mail account footprint scanner
+by @kadirkayacan  ·  github.com/KadirKayacan/Passenger
 
-example@example.com
-canonical alias: example@example.com · 420 sites checked in 31.7s
+Target  example@example.com
+        420 sites checked in 31.7s · verification on · control probes on
 ╭────────────────────────── Preflight intel ──────────────────────────╮
 │ mail routing: Google Workspace (gmail-smtp-in.l.google.com, …)      │
+│ domain: registered 1995-08-13 (31.3y ago) · DNSSEC ✓                │
+│ DNS: SPF ✓ · DMARC ✓ none · NS ns1.google.com (+3)                  │
 ╰─────────────────────────────────────────────────────────────────────╯
 
-Registered (29)
-  Site         Cat            Conf  Verified  Source        Details
-  instagram    social          99%       ✔     native        e-mail already attached to an Instagram account
-  pinterest    social          97%       ✔     native        e-mail already registered with Pinterest
-  github       development     96%       ✔     native        e-mail is published on GitHub profile @…
-  envato       shopping        97%       ✔     native        e-mail already in use on Envato
-  canva        creator         85%       ✔     userscanner   community module canva reports the account exists
-  quora        community       85%       ✔     userscanner   email_confirmed: True
+▸ Registered (29)
+  Site          Category      Confidence   Details
+  instagram ✓   social               99%   e-mail already attached to an Instagram account
+  pinterest ✓   social               97%   e-mail already registered with Pinterest
+  github ✓      development          96%   e-mail is published on GitHub profile @…
+  envato ✓      shopping             97%   e-mail already in use on Envato
+  canva         creator              85%   community module canva reports the account exists  · userscanner
   …
 
 ╭──────────────────────── Discovered details ─────────────────────────╮
-│ Usernames: jdoe (github, duolingo) · johndoe (gravatar)             │
-│ Display names: John Doe (gravatar, duolingo)                        │
-│ Phone hints: +90***123 (userscanner site) · Links: 7 profile URLs   │
-│ Account details: entity_type: teacher · account_status: active …    │
+│ Usernames      jdoe (github, duolingo) · johndoe (gravatar)         │
+│ Display names  John Doe (gravatar, duolingo)                        │
+│ Phone hints    +90***123 (userscanner site)                         │
+│ Profile URLs   7 profile URLs                                       │
+│ Account details entity_type: teacher · account_status: active …     │
 ╰─────────────────────────────────────────────────────────────────────╯
 
 ╭───────────────────────────── Assessment ────────────────────────────╮
-│ Exposure heuristic: ELEVATED (48/100) · 23 confirmed account(s) ·   │
-│ identity link: partial · confidence: high                           │
-│ Correlations: username jdoe on 4 sites (github, duolingo, …)        │
-│ Score factors: Account spread +25 · Sensitive categories +25 ·      │
-│ Recovery / linked identifiers +8 · Domain hygiene +1                │
-│ Recommendations: 1) Change passwords for breached services …       │
+│ Exposure heuristic  ELEVATED  48/100  ·  23 confirmed · identity    │
+│                     link: partial · confidence: high                │
+│ Correlations        • username jdoe on 4 sites (github, duolingo…)  │
+│ Score factors       • Account spread +25  (23 confirmed accounts)   │
+│                     • Sensitive categories +25  (finance, social…)  │
+│                     • Recovery / linked identifiers +8              │
+│                     • Domain hygiene +1                             │
+│ Recommendations     1) Change passwords for breached services …     │
+│                     2) Manually review unverified positive(s) …    │
 ╰─────────────────────────────────────────────────────────────────────╯
 
-Unknown / not verifiable (114)
-Reasons: blocked 55 · rate_limited 29 · ambiguous 27 · module_error 25 · …
-  Site table with Reason / Source / Details…
+▸ Unknown / not verifiable (114)
+  Reasons  blocked / bot wall 55  ·  rate limited 29  ·  ambiguous response 27
+  Site / Reason / Details table for every unknown probe
   (use --no-show-unknown to hide, --proxy for blocked hosts)
 
-Not registered (166)
-  Site / Category / Confidence / Source / Details table…
+▸ Not registered (166)
+  Category         Not registered sites
+  social           discord, facebook, pinterest, reddit, tumblr, …
+  development      bitbucket, gitlab, …
   (use --no-all to hide)
+
+───────────────────────────────────────────────────────────────────────
+Summary  ✓ registered 29  ·  ✗ not registered 166  ·  ? unknown 114
+Passenger v1.8.1  ·  by @kadirkayacan
 ```
 
 ---
@@ -180,12 +192,14 @@ Not registered (166)
 
 A standard `passenger scan` run shows every result group:
 
-- **Registered:** confirmed accounts (site, category, confidence, verification, source, details),
-- **Discovered details:** all findings (no truncation),
+- **Registered:** confirmed accounts (site with ✓ verified mark, category, confidence, details; non-native sources tagged dimly),
+- **Discovered details:** all findings (no truncation, aligned label/value rows),
 - **Username-derived profiles:** username pivot results if present,
-- **Assessment:** correlations, score factors and recommendations,
-- **Unknown / not verifiable:** reason breakdown + full table of unknown/error probes,
-- **Not registered:** full table of negative sites.
+- **Assessment:** exposure heuristic, correlations, score factors and recommendations,
+- **Unknown / not verifiable:** reason breakdown + compact table of unknown/error probes,
+- **Not registered:** compact category-grouped list of negative sites.
+
+The terminal header and footer credit the developer, **@kadirkayacan**.
 
 Use `--only-used` for a short summary, and `--no-show-unknown` / `--no-all` to hide sections. JSON, CSV, Markdown and HTML reports always contain all results.
 
