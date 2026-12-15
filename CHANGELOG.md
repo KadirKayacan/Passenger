@@ -1,0 +1,60 @@
+# Changelog
+
+## 1.7.0
+
+- Added MailAccess validated username catalogue (+1,314 new username platforms in
+  addition to user-scanner, 3,588 total non-adult username platforms; 4,000+
+  supported checks overall). `passenger modules --kind username` lists them.
+- Standard `passenger scan` now shows all result sections by default:
+  registered, discovered details, username hits, assessment, unknown probes with
+  reasons/details, and not-registered results. Use `--only-used`,
+  `--no-show-unknown` or `--no-all` for a shorter view.
+- Added gated Flickr password-reset oracle (`--include-intrusive`); removed the
+  broken legacy Flickr e-mail check that reported every address as available.
+- Hardened fallback chain: low-trust legacy negatives no longer overwrite a
+  blocked primary module's `unknown`.
+- Repository hygiene: third-party notices, CI workflow, security policy,
+  changelog and clean `.gitignore`.
+
+## 1.6.0
+
+- Fixed Flickr false-negative module; added gated Cognito password-reset oracle.
+- Removed a state-mutating candidate probe before release.
+- Documented platform limitations and fallback hardening.
+
+## 1.5.0
+
+- Multi-language XenForo login oracle (18 languages), JSON-wrapped HTML decoding,
+  empty `_xfToken` support, POST-preserving redirect handling, HTTP 200 challenge
+  detection, status-only rule hardening and cross-pack fallback chain.
+- MailAccess e-mail catalogue expanded to 230 specs (137 new platforms).
+
+## 1.4.0
+
+- Added MailAccess declarative specs (XenForo forums, Steam, edX, Evernote,
+  RocketReach, Femometer, My Period Tracker) and curl_cffi fallback.
+- Unknown-reason breakdown in terminal / Markdown / JSON.
+
+## 1.3.0
+
+- RDAP + DNS domain intelligence (SPF, DMARC, DNSSEC, registrar, domain age).
+- Correlation and explainable exposure assessment with recommendations.
+- Gravatar enrichment and structured `findings`.
+
+## 1.2.0
+
+- Username pivot scanning across 2,274 sites; `passenger username` command.
+- Control probes enabled by default for positives; alias merging.
+- Rich findings panel and JSON/CSV/Markdown/HTML exports.
+
+## 1.1.0
+
+- Added user-scanner bridge, new native modules (Atlassian, HubSpot,
+  HackerRank, Hugging Face, DevRant, MyFitnessPal, Neocities, Disney, Stremio,
+  Nextdoor, Coursera, Any.do, Plurk, etc.), browser impersonation and updates
+  to Instagram/Pinterest/Envato/CodePen/GitHub checks.
+
+## 1.0.0
+
+- Initial release: async engine, verification, control probes, MX preflight,
+  native modules, cache, terminal/HTML/JSON/CSV/Markdown output.

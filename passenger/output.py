@@ -1,0 +1,1059 @@
+"""Console rendering and report exports (JSON / CSV / Markdown / HTML)."""
+
+from __future__ import annotations
+
+import csv
+import html
+import json
+from pathlib import Path
+from typing import Any, Iterable
+
+from rich import box
+from rich.console import Console
+from rich.markup import escape as rich_escape
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+
+from . import __version__
+from .findings import GROUP_LABELS
+from .models import CheckResult, ScanReport, Status
+
+STATUS_ICON = {
+    Status.REGISTERED: "✅",
+    Status.UNKNOWN: "❔",
+    Status.ERROR: "⚠️",
+    Status.NOT_REGISTERED: "➖",
+}
+
+REASON_LABELS = {
+    "rate_limited": "rate limited",
+    "blocked": "blocked / bot wall",
+    "server_error": "server error",
+    "ambiguous": "ambiguous response",
+    "no_result": "no result",
+    "unsupported": "flow changed / unsupported",
+    "verification_conflict": "verification conflict",
+    "control_failed": "wildcard control failed",
+    "timeout": "timeout",
+    "network_error": "network error",
+    "module_error": "module error",
+}
+
+
+def make_console(*, no_color: bool = False, quiet: bool = False) -> Console:
+    return Console(no_color=no_color, highlight=False, quiet=quiet, soft_wrap=False)
+
+
+def reason_label(reason: str | None) -> str:
+    if not reason:
+        return "-"
+    return REASON_LABELS.get(reason, reason.replace("_", " "))
+
+
+def detail_text(result: CheckResult) -> str:
+    parts: list[str] = []
+    if result.detail:
+        parts.append(result.detail)
+    if result.profile_url and result.profile_url not in (result.detail or ""):
+        parts.append(result.profile_url)
+    if result.error:
+        parts.append(result.error)
+    if result.source == "holehe" and result.status == Status.NOT_REGISTERED:
+        parts.append("legacy module; lower confidence")
+    return " — ".join(parts) if parts else "-"
+
+
+def print_header(console: Console) -> None:
+    title = Text()
+    title.append("Passenger", style="bold cyan")
+    title.append(f" v{__version__}", style="dim")
+    title.append("  ·  e-mail account footprint scanner", style="dim")
+    console.print(title)
+
+
+def print_scan_header(console: Console, report: ScanReport) -> None:
+    console.print()
+    console.print(f"[bold]{rich_escape(report.email)}[/bold]")
+    meta: list[str] = []
+    mode = report.options.get("mode")
+    if mode == "username":
+        umeta = report.username_meta or {}
+        checked = umeta.get("checked", len(report.results))
+        sites = umeta.get("sites")
+        handle_text = ", ".join("@" + h for h in (umeta.get("usernames") or []))
+        detail = f"{checked} username probes"
+        if sites:
+            detail += f" across {sites} sites"
+        if handle_text:
+            detail += f" for {handle_text}"
+        meta.append(detail + f" in {report.duration_s:.1f}s")
+    else:
+        if report.canonical and report.canonical != report.email.lower():
+            meta.append(f"canonical alias: {report.canonical}")
+        meta.append(f"{len(report.results)} sites checked in {report.duration_s:.1f}s")
+        if report.username_results:
+            meta.append(f"{len(report.username_results)} username-derived hit(s)")
+    console.print("[dim]" + " · ".join(meta) + "[/dim]")
+
+
+def print_intel(console: Console, intel: dict[str, Any]) -> None:
+    if not intel:
+        return
+    lines: list[str] = []
+    domain = intel.get("domain")
+    if domain:
+        mx = intel.get("mx")
+        if isinstance(mx, dict):
+            mx_hosts = mx.get("mx") or []
+            hosts = ", ".join(str(m["host"]) for m in mx_hosts[:3]) if mx_hosts else None
+            provider = mx.get("provider") or intel.get("provider")
+            if mx.get("implicit_mx"):
+                lines.append("mail routing: implicit MX (A/AAAA record)")
+            elif hosts:
+                lines.append(
+                    f"mail routing: {rich_escape(str(provider or 'custom MX'))} ({rich_escape(hosts)})"
+                )
+            elif mx.get("error"):
+                lines.append(f"mail routing: [yellow]{rich_escape(str(mx['error']))}[/yellow]")
+        elif intel.get("provider"):
+            lines.append(f"provider: {rich_escape(str(intel['provider']))}")
+
+    rdap = intel.get("rdap")
+    if isinstance(rdap, dict) and (rdap.get("created") or rdap.get("registrar")):
+        created = str(rdap.get("created") or "")[:10]
+        expires = str(rdap.get("expires") or "")[:10]
+        age = rdap.get("age_days")
+        bits: list[str] = []
+        if created:
+            age_part = f" ({age / 365.25:.1f}y ago)" if isinstance(age, int) else ""
+            bits.append(f"registered {created}{age_part}")
+        if rdap.get("registrar"):
+            bits.append(f"registrar {rich_escape(str(rdap['registrar']))}")
+        if expires:
+            bits.append(f"expires {expires}")
+        if bits:
+            lines.append("domain: " + " · ".join(bits))
+    dns = intel.get("dns")
+    if isinstance(dns, dict):
+        bits = [f"SPF {'✓' if dns.get('spf') else '✗'}"]
+        if dns.get("dmarc"):
+            policy = dns.get("dmarc_policy")
+            bits.append("DMARC ✓" + (f" {rich_escape(str(policy))}" if policy else ""))
+        else:
+            bits.append("DMARC ✗")
+        if isinstance(rdap, dict) and rdap.get("dnssec") is not None:
+            bits.append(f"DNSSEC {'✓' if rdap.get('dnssec') else '✗'}")
+        ns = dns.get("ns") or []
+        if ns:
+            bits.append(
+                f"NS {rich_escape(str(ns[0]))}" + (f" (+{len(ns) - 1})" if len(ns) > 1 else "")
+            )
+        lines.append("DNS: " + " · ".join(bits))
+
+    flags: list[str] = []
+    if intel.get("disposable"):
+        flags.append("[red]disposable e-mail domain[/red]")
+    if intel.get("role_account"):
+        flags.append("[yellow]role / shared mailbox pattern[/yellow]")
+    if intel.get("typo_suggestion"):
+        flags.append(
+            f"[yellow]possible typo → did you mean @{rich_escape(str(intel['typo_suggestion']))}?[/yellow]"
+        )
+    if intel.get("has_alias"):
+        flags.append(f"alias → {rich_escape(str(intel.get('canonical')))}")
+    if flags:
+        lines.append(" · ".join(flags))
+
+    gravatar = intel.get("gravatar")
+    if isinstance(gravatar, dict) and gravatar.get("exists"):
+        g = "Gravatar profile: " + rich_escape(
+            str(gravatar.get("display_name") or gravatar.get("username") or "exists")
+        )
+        if gravatar.get("profile_url"):
+            g += f" ({rich_escape(str(gravatar['profile_url']))})"
+        lines.append(g)
+
+    breaches = intel.get("breaches")
+    if isinstance(breaches, dict) and breaches.get("checked"):
+        if breaches.get("error"):
+            lines.append(f"[yellow]breach check: {rich_escape(str(breaches['error']))}[/yellow]")
+        elif breaches.get("count"):
+            names = ", ".join(rich_escape(str(b.get("name"))) for b in breaches.get("breaches", [])[:8])
+            more = "…" if breaches.get("count", 0) > 8 else ""
+            lines.append(f"[red]breaches: {breaches['count']}[/red] ({names}{more})")
+        else:
+            lines.append("breaches: none found")
+
+    if lines:
+        console.print(Panel("\n".join(lines), title="[bold]Preflight intel[/bold]", box=box.ROUNDED, padding=(0, 1)))
+
+
+def _registered_table(results: list[CheckResult]) -> Table:
+    table = Table(box=box.SIMPLE_HEAVY, expand=True, show_lines=False, padding=(0, 1))
+    table.add_column("Site", style="bold green", no_wrap=True)
+    table.add_column("Cat", style="dim", no_wrap=True)
+    table.add_column("Conf", justify="right", no_wrap=True)
+    table.add_column("Verified", justify="center", no_wrap=True)
+    table.add_column("Source", style="dim", no_wrap=True)
+    table.add_column("Details", overflow="fold")
+    for r in results:
+        conf = f"{int(round(r.confidence * 100))}%"
+        verified = "✔" if r.verified else ("cached" if r.cached else "–")
+        source = r.source + (" · cache" if r.cached else "")
+        table.add_row(
+            rich_escape(r.site),
+            rich_escape(r.category),
+            conf,
+            verified,
+            rich_escape(source),
+            rich_escape(detail_text(r)),
+        )
+    return table
+
+
+def _unknown_table(results: list[CheckResult]) -> Table:
+    table = Table(box=box.SIMPLE, expand=True, show_lines=False, padding=(0, 1))
+    table.add_column("Site", style="yellow", no_wrap=True)
+    table.add_column("Cat", style="dim", no_wrap=True)
+    table.add_column("Reason", no_wrap=True)
+    table.add_column("Source", style="dim", no_wrap=True)
+    table.add_column("Details", overflow="fold")
+    for r in results:
+        table.add_row(
+            rich_escape(r.site),
+            rich_escape(r.category),
+            rich_escape(reason_label(r.reason)),
+            rich_escape(r.source),
+            rich_escape(detail_text(r)),
+        )
+    return table
+
+
+def _negative_table(results: list[CheckResult]) -> Table:
+    table = Table(box=box.SIMPLE, expand=True, show_lines=False, padding=(0, 1))
+    table.add_column("Site", style="magenta", no_wrap=True)
+    table.add_column("Cat", style="dim", no_wrap=True)
+    table.add_column("Conf", justify="right", no_wrap=True)
+    table.add_column("Source", style="dim", no_wrap=True)
+    table.add_column("Details", overflow="fold")
+    for r in results:
+        table.add_row(
+            rich_escape(r.site),
+            rich_escape(r.category),
+            f"{int(round(r.confidence * 100))}%",
+            rich_escape(r.source),
+            rich_escape(detail_text(r)),
+        )
+    return table
+
+
+def print_findings(console: Console, findings: dict[str, Any], *, max_per_group: int | None = None) -> None:
+    if not findings:
+        return
+    lines: list[str] = []
+    for group, label in GROUP_LABELS.items():
+        items = findings.get(group) or []
+        if not items:
+            continue
+        rendered: list[str] = []
+        shown = items if not max_per_group else items[:max_per_group]
+        for item in shown:
+            value = rich_escape(str(item.get("value", "")))
+            sources = item.get("sources") or []
+            if sources:
+                rendered.append(f"{value} [dim]({rich_escape(', '.join(map(str, sources[:6])))})[/dim]")
+            else:
+                rendered.append(value)
+        line = f"[bold]{rich_escape(label)}:[/bold] " + "  ·  ".join(rendered)
+        if max_per_group and len(items) > max_per_group:
+            line += f" [dim]… +{len(items) - max_per_group} more[/dim]"
+        lines.append(line)
+    if lines:
+        console.print(
+            Panel(
+                "\n".join(lines),
+                title="[bold]Discovered details[/bold]",
+                box=box.ROUNDED,
+                padding=(0, 1),
+            )
+        )
+
+
+def print_username_section(
+    console: Console,
+    results: list[CheckResult],
+    meta: dict[str, Any],
+) -> None:
+    if not results and not meta:
+        return
+    handles = meta.get("usernames") or []
+    checked = meta.get("checked", 0)
+    sites = meta.get("sites", 0)
+    errors = meta.get("errors") or {}
+    handle_label = ", ".join("@" + str(h) for h in handles)
+    console.print()
+    console.print(
+        f"[bold cyan]Username-derived profiles ({len(results)})[/bold cyan] "
+        f"[dim]— {checked} probes across {sites} sites for {rich_escape(handle_label)}[/dim]"
+    )
+    if results:
+        table = Table(box=box.SIMPLE_HEAVY, expand=True, show_lines=False, padding=(0, 1))
+        table.add_column("Site", style="bold cyan", no_wrap=True)
+        table.add_column("Handle", style="green", no_wrap=True)
+        table.add_column("Cat", style="dim", no_wrap=True)
+        table.add_column("Profile / Details", overflow="fold")
+        for r in results:
+            handle = str((r.extra or {}).get("username", ""))
+            table.add_row(
+                rich_escape(r.site),
+                "@" + rich_escape(handle),
+                rich_escape(r.category),
+                rich_escape(detail_text(r)),
+            )
+        console.print(table)
+        console.print(
+            "[dim]Username matches are indirect signals (a handle can belong to someone else); "
+            "they are kept separate from e-mail-confirmed results.[/dim]"
+        )
+    if errors:
+        summary = ", ".join(
+            f"{reason_label(k)}: {v}" for k, v in sorted(errors.items(), key=lambda x: -x[1])[:4]
+        )
+        console.print(f"[dim]Unavailable username probes: {rich_escape(summary)}[/dim]")
+
+
+def print_assessment(console: Console, assessment: dict[str, Any]) -> None:
+    if not assessment:
+        return
+    risk = assessment.get("risk") or {}
+    lines: list[str] = []
+    n = assessment.get("registered", 0)
+    lines.append(
+        f"[bold]Exposure heuristic:[/bold] {rich_escape(str(risk.get('level', '?')).upper())} "
+        f"({risk.get('score', 0)}/100) · {n} confirmed account(s) · "
+        f"identity link: {rich_escape(str(assessment.get('identity_link', 'none')))} · "
+        f"confidence: {rich_escape(str(risk.get('confidence', 'high')))}"
+    )
+    correlations = assessment.get("correlations") or []
+    if correlations:
+        labels = {
+            "usernames": "username",
+            "display_names": "name",
+            "phones": "phone",
+            "avatars": "avatar",
+            "linked_accounts": "linked",
+        }
+        parts: list[str] = []
+        for corr in correlations[:4]:
+            label = labels.get(str(corr.get("type")), str(corr.get("type")))
+            sites = ", ".join(map(str, (corr.get("sites") or [])[:4]))
+            parts.append(
+                f"{label} {rich_escape(str(corr.get('value')))} on {corr.get('site_count')} sites "
+                f"[dim]({rich_escape(sites)})[/dim]"
+            )
+        lines.append("[bold]Correlations:[/bold] " + " · ".join(parts))
+    factors = risk.get("factors") or []
+    if factors:
+        lines.append(
+            "[bold]Score factors:[/bold] "
+            + " · ".join(
+                f"{rich_escape(str(f.get('label')))} +{f.get('points')} "
+                f"[dim]({rich_escape(str(f.get('detail')))})[/dim]"
+                for f in factors
+            )
+        )
+    recommendations = assessment.get("recommendations") or []
+    if recommendations:
+        lines.append(
+            "[bold]Recommendations:[/bold] "
+            + "  ".join(
+                f"{idx + 1}) {rich_escape(str(text))}"
+                for idx, text in enumerate(recommendations[:4])
+            )
+        )
+    console.print(
+        Panel(
+            "\n".join(lines),
+            title="[bold]Assessment[/bold]",
+            box=box.ROUNDED,
+            padding=(0, 1),
+        )
+    )
+
+
+def print_report(
+    console: Console,
+    report: ScanReport,
+    *,
+    show_all: bool = False,
+    show_unknown: bool = False,
+    only_used: bool = False,
+    min_confidence: float = 0.0,
+) -> None:
+    print_scan_header(console, report)
+    print_intel(console, report.intel)
+
+    mode = report.options.get("mode") == "username"
+    results = report.results
+    if min_confidence > 0:
+        results = [r for r in results if r.status != Status.REGISTERED or r.confidence >= min_confidence]
+
+    registered = [r for r in results if r.status == Status.REGISTERED]
+    unknown = [r for r in results if r.status == Status.UNKNOWN]
+    errors = [r for r in results if r.status == Status.ERROR]
+    negative = [r for r in results if r.status == Status.NOT_REGISTERED]
+
+    console.print()
+    reg_label = "Found profiles" if mode else "Registered"
+    if registered:
+        console.print(f"[bold green]{reg_label} ({len(registered)})[/bold green]")
+        console.print(_registered_table(registered))
+    else:
+        console.print(
+            f"[bold green]{reg_label} (0)[/bold green] [dim]— "
+            + ("no profiles matched" if mode else "no confirmed accounts found")
+            + "[/dim]"
+        )
+
+    findings = report.findings()
+    if findings:
+        console.print()
+        print_findings(console, findings)
+
+    if report.username_results or report.username_meta:
+        if not mode:
+            print_username_section(console, report.username_results, report.username_meta)
+
+    if not mode:
+        assessment = report.assessment()
+        if assessment.get("registered") or assessment.get("recommendations"):
+            console.print()
+            print_assessment(console, assessment)
+
+    if not only_used and not mode:
+        pending = unknown + errors
+        if pending:
+            from collections import Counter
+
+            breakdown = Counter(reason_label(r.reason) for r in pending)
+            reason_line = " · ".join(
+                f"{rich_escape(label)} {count}" for label, count in breakdown.most_common()
+            )
+            console.print(
+                f"\n[bold yellow]Unknown / not verifiable ({len(pending)})[/bold yellow]"
+            )
+            console.print(f"[dim]Reasons: {reason_line}[/dim]")
+            if show_unknown:
+                console.print(_unknown_table(pending))
+            else:
+                names = ", ".join(rich_escape(r.site) for r in pending)
+                console.print(f"[dim]Sites: {names}[/dim]")
+                console.print("[dim]  (use --show-unknown for details or --proxy for blocked hosts)[/dim]")
+
+        if show_all and negative:
+            console.print(f"\n[bold magenta]Not registered ({len(negative)})[/bold magenta]")
+            console.print(_negative_table(negative))
+        elif negative:
+            console.print(
+                f"\n[bold magenta]Not registered ({len(negative)})[/bold magenta] "
+                "[dim]— use --all to list them[/dim]"
+            )
+
+    counts = report.counts()
+    if mode:
+        umeta = report.username_meta or {}
+        summary = f"[green]found profiles {counts.get('registered', 0)}[/green]"
+        summary += f" · [dim]{umeta.get('checked', 0)} probes[/dim]"
+        err_total = sum((umeta.get("errors") or {}).values())
+        if err_total:
+            summary += f" · [yellow]unavailable {err_total}[/yellow]"
+    else:
+        summary = (
+            f"[green]registered {counts.get('registered', 0)}[/green] · "
+            f"[magenta]not registered {counts.get('not_registered', 0)}[/magenta] · "
+            f"[yellow]unknown {counts.get('unknown', 0)}[/yellow]"
+        )
+        if counts.get("error", 0):
+            summary += f" · [red]errors {counts['error']}[/red]"
+        if report.username_results:
+            summary += f" · [cyan]username hits {len(report.username_results)}[/cyan]"
+        if report.options.get("verify"):
+            summary += " · verification on"
+        if report.options.get("control"):
+            summary += " · control probes on"
+    console.print()
+    console.print(Panel(summary, box=box.ROUNDED, padding=(0, 1), title="[bold]Summary[/bold]"))
+
+
+def print_modules(console: Console, entries: Iterable[Any], *, show_all: bool = False) -> None:
+    table = Table(box=box.SIMPLE_HEAVY, expand=True, show_lines=False)
+    table.add_column("Site", style="bold cyan", no_wrap=True)
+    table.add_column("Domain", no_wrap=True)
+    table.add_column("Category", no_wrap=True)
+    table.add_column("Source", no_wrap=True)
+    table.add_column("Method", no_wrap=True)
+    table.add_column("Description", overflow="fold")
+    count = 0
+    for entry in entries:
+        spec = entry.spec
+        if spec.adult and not show_all:
+            continue
+        count += 1
+        table.add_row(
+            rich_escape(spec.name),
+            rich_escape(spec.domain),
+            rich_escape(spec.category),
+            rich_escape(spec.source),
+            rich_escape(spec.method),
+            rich_escape(spec.description),
+        )
+    console.print(table)
+    console.print(f"[dim]{count} modules[/dim]")
+
+
+# ---------------------------------------------------------------------------
+# Exports
+# ---------------------------------------------------------------------------
+
+
+def write_json(report: ScanReport, path: str | Path) -> None:
+    Path(path).expanduser().write_text(
+        json.dumps(report.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def _csv_row(result: CheckResult, kind: str = "email") -> dict[str, Any]:
+    data = result.to_dict()
+    data.pop("extra", None)
+    data["extra_json"] = json.dumps(result.extra, ensure_ascii=False) if result.extra else ""
+    data["kind"] = kind
+    return data
+
+
+def write_csv(report: ScanReport, path: str | Path) -> None:
+    rows = [_csv_row(r, "email") for r in report.results]
+    rows += [_csv_row(r, "username") for r in report.username_results]
+    fields = [
+        "site", "domain", "category", "status", "confidence", "confidence_label",
+        "verified", "cached", "control", "source", "method", "detail", "evidence",
+        "profile_url", "reason", "error", "elapsed_ms", "adult", "extra_json", "kind",
+    ]
+    with Path(path).expanduser().open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+
+
+def _md_escape(text: Any) -> str:
+    return str(text or "").replace("|", "\\|").replace("\n", " ")
+
+
+def write_markdown(report: ScanReport, path: str | Path) -> None:
+    data = report.to_dict()
+    counts = data["counts"]
+    lines: list[str] = []
+    lines.append(f"# Passenger report — {report.email}")
+    lines.append("")
+    lines.append(f"- Scanned: {report.started_at}")
+    lines.append(f"- Duration: {report.duration_s:.1f}s")
+    lines.append(f"- Sites checked: {len(report.results)}")
+    lines.append(
+        f"- Registered: {counts.get('registered', 0)} · Unknown/error: "
+        f"{counts.get('unknown', 0) + counts.get('error', 0)} · Not registered: {counts.get('not_registered', 0)}"
+    )
+    if report.canonical != report.email.lower():
+        lines.append(f"- Canonical alias: `{report.canonical}`")
+    intel = report.intel or {}
+    if intel.get("provider"):
+        lines.append(f"- Mail provider: {intel['provider']}")
+    if intel.get("disposable"):
+        lines.append("- ⚠️ Disposable e-mail domain")
+    if isinstance(intel.get("breaches"), dict) and intel["breaches"].get("checked"):
+        lines.append(f"- Breaches (HIBP): {intel['breaches'].get('count', 0)}")
+    findings = report.findings()
+    if findings:
+        lines.append("")
+        lines.append("## Discovered details")
+        lines.append("")
+        for group, label in GROUP_LABELS.items():
+            items = findings.get(group) or []
+            if not items:
+                continue
+            rendered = []
+            for item in items:
+                sources = ", ".join(map(str, item.get("sources") or []))
+                rendered.append(f"`{_md_escape(item.get('value'))}`" + (f" ({_md_escape(sources)})" if sources else ""))
+            lines.append(f"- **{label}:** " + " · ".join(rendered))
+    rdap = intel.get("rdap")
+    if isinstance(rdap, dict):
+        if rdap.get("created"):
+            age = rdap.get("age_days")
+            age_txt = f" ({age / 365.25:.1f}y ago)" if isinstance(age, int) else ""
+            lines.append(f"- Domain registered: {str(rdap.get('created'))[:10]}{age_txt}")
+        if rdap.get("registrar"):
+            lines.append(f"- Registrar: {rdap.get('registrar')}")
+        if rdap.get("dnssec") is not None:
+            lines.append(f"- DNSSEC: {'yes' if rdap.get('dnssec') else 'no'}")
+    dns = intel.get("dns")
+    if isinstance(dns, dict):
+        dmarc_state = (
+            "yes" + (f" (p={dns.get('dmarc_policy')})" if dns.get("dmarc_policy") else "")
+            if dns.get("dmarc")
+            else "no"
+        )
+        lines.append(f"- SPF: {'yes' if dns.get('spf') else 'no'} · DMARC: {dmarc_state}")
+    mode = report.options.get("mode") == "username"
+    if not mode:
+        assessment = report.assessment()
+        risk = assessment.get("risk") or {}
+        lines.append("")
+        lines.append("## Assessment")
+        lines.append("")
+        lines.append(
+            f"- Exposure heuristic: **{str(risk.get('level', '?')).upper()}** "
+            f"({risk.get('score', 0)}/100) · identity link: {assessment.get('identity_link')} · "
+            f"confidence: {risk.get('confidence')}"
+        )
+        for corr in (assessment.get("correlations") or [])[:8]:
+            sources = ", ".join(map(str, corr.get("sites") or []))
+            lines.append(
+                f"- Correlation ({corr.get('type')}): `{_md_escape(corr.get('value'))}` on "
+                f"{corr.get('site_count')} sites ({_md_escape(sources)})"
+            )
+        for factor in risk.get("factors") or []:
+            lines.append(
+                f"- Factor: {factor.get('label')} (+{factor.get('points')}) — {_md_escape(factor.get('detail'))}"
+            )
+        for rec in assessment.get("recommendations") or []:
+            lines.append(f"- Recommendation: {_md_escape(rec)}")
+    lines.append("")
+    lines.append("## Found profiles" if mode else "## Registered accounts")
+    lines.append("")
+    registered = [r for r in report.results if r.status == Status.REGISTERED]
+    if registered:
+        lines.append("| Site | Category | Confidence | Verified | Source | Details |")
+        lines.append("|---|---|---:|:---:|---|---|")
+        for r in registered:
+            lines.append(
+                f"| {_md_escape(r.site)} | {r.category} | {int(round(r.confidence * 100))}% | "
+                f"{'✔' if r.verified else '–'} | {r.source} | {_md_escape(detail_text(r))} |"
+            )
+    else:
+        lines.append("_No confirmed accounts found._")
+    unknown = [r for r in report.results if r.status in (Status.UNKNOWN, Status.ERROR)]
+    if unknown:
+        from collections import Counter
+
+        reason_counts = Counter(reason_label(r.reason) for r in unknown)
+        lines.append("")
+        lines.append(f"## Unknown / not verifiable ({len(unknown)})")
+        lines.append("")
+        lines.append(
+            "Reasons: " + " · ".join(f"{label} {count}" for label, count in reason_counts.most_common())
+        )
+        lines.append("")
+        lines.append("| Site | Category | Reason | Source | Details |")
+        lines.append("|---|---|---|---|---|")
+        for r in unknown:
+            lines.append(
+                f"| {_md_escape(r.site)} | {r.category} | {reason_label(r.reason)} | {r.source} | {_md_escape(detail_text(r))} |"
+            )
+    negative = [r for r in report.results if r.status == Status.NOT_REGISTERED]
+    if negative:
+        lines.append("")
+        lines.append(f"## Not registered ({len(negative)})")
+        lines.append("")
+        lines.append("| Site | Category | Confidence | Source |")
+        lines.append("|---|---|---:|---|")
+        for r in negative:
+            lines.append(
+                f"| {_md_escape(r.site)} | {r.category} | {int(round(r.confidence * 100))}% | {r.source} |"
+            )
+    if report.username_results or report.username_meta:
+        umeta = report.username_meta or {}
+        lines.append("")
+        lines.append(f"## Username-derived profiles ({len(report.username_results)})")
+        lines.append("")
+        lines.append(
+            f"_Indirect signals: {umeta.get('checked', 0)} probes across {umeta.get('sites', 0)} sites for "
+            + ", ".join("@" + str(h) for h in (umeta.get("usernames") or []))
+            + "._"
+        )
+        lines.append("")
+        if report.username_results:
+            lines.append("| Site | Handle | Category | Profile / Details |")
+            lines.append("|---|---|---|---|")
+            for r in report.username_results:
+                handle = "@" + str((r.extra or {}).get("username", ""))
+                lines.append(
+                    f"| {_md_escape(r.site)} | {_md_escape(handle)} | {_md_escape(r.category)} | {_md_escape(detail_text(r))} |"
+                )
+        else:
+            lines.append("_No username-derived profiles matched._")
+    Path(path).expanduser().write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+_HTML_STYLE = """
+:root { color-scheme: dark; --bg:#0d1117; --panel:#161b22; --border:#30363d; --text:#e6edf3;
+  --dim:#8b949e; --green:#3fb950; --yellow:#d29922; --red:#f85149; --magenta:#bc8cff; --accent:#58a6ff; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+header h1 { margin:0 0 4px; font-size: 26px; letter-spacing:-.02em; }
+header h1 span { color: var(--accent); }
+.sub { color: var(--dim); font-size: 14px; word-break: break-all; }
+.cards { display:grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin:22px 0; }
+.card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
+.card .n { font-size: 26px; font-weight: 700; }
+.card .l { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing:.06em; }
+.card.green .n { color: var(--green); } .card.magenta .n { color: var(--magenta); }
+.card.yellow .n { color: var(--yellow); } .card.red .n { color: var(--red); }
+.card.cyan .n { color: var(--accent); }
+.panel { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin:14px 0; }
+.panel h2 { margin:0 0 8px; font-size: 14px; color: var(--dim); text-transform:uppercase; letter-spacing:.06em; }
+.kv { display:grid; grid-template-columns: 170px 1fr; gap:4px 14px; font-size:14px; }
+.kv dt { color: var(--dim); } .kv dd { margin:0; word-break: break-word; }
+.toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:18px 0 10px; }
+.toolbar input { flex:1 1 240px; background:var(--panel); color:var(--text);
+  border:1px solid var(--border); border-radius:8px; padding:9px 12px; font-size:14px; }
+button.tab { background:var(--panel); color:var(--text); border:1px solid var(--border);
+  border-radius:8px; padding:8px 12px; cursor:pointer; font-size:13px; }
+button.tab.active { border-color: var(--accent); color: var(--accent); }
+table { width:100%; border-collapse:collapse; font-size:13.5px; margin-top:6px; }
+th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+th { color:var(--dim); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
+tr.registered td.site { color:var(--green); font-weight:600; }
+tr.unknown td.site { color:var(--yellow); } tr.negative td.site { color:var(--magenta); }
+tr.error td.site { color:var(--red); }
+.badge { display:inline-block; padding:1px 7px; border-radius:999px; font-size:11px; border:1px solid var(--border); color:var(--dim); }
+.badge.ok { color:var(--green); border-color:rgba(63,185,80,.4); }
+.badge.warn { color:var(--yellow); border-color:rgba(210,153,34,.4); }
+.badge.bad { color:var(--red); border-color:rgba(248,81,73,.4); }
+.site { white-space:nowrap; } .cat, .src, .reason { color:var(--dim); white-space:nowrap; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12.5px; }
+.muted { color:var(--dim); }
+footer { margin-top:26px; color:var(--dim); font-size:12px; }
+.hidden { display:none; }
+@media (max-width:720px){ .cat, .src, .reason, .conf { display:none; } .kv{grid-template-columns:1fr;} }
+"""
+
+_HTML_SCRIPT = """
+const q = document.getElementById('q');
+const tabs = [...document.querySelectorAll('button.tab')];
+const rows = [...document.querySelectorAll('tbody tr')];
+let active = 'all';
+function apply() {
+  const needle = (q.value || '').toLowerCase();
+  rows.forEach(tr => {
+    const st = tr.dataset.status;
+    const text = tr.innerText.toLowerCase();
+    const okTab = active === 'all' || (active === 'registered' && st === 'registered')
+      || (active === 'unknown' && (st === 'unknown' || st === 'error'))
+      || (active === 'not_registered' && st === 'not_registered');
+    tr.classList.toggle('hidden', !(okTab && text.includes(needle)));
+  });
+}
+tabs.forEach(t => t.addEventListener('click', () => {
+  active = t.dataset.filter; tabs.forEach(x => x.classList.toggle('active', x === t)); apply();
+}));
+q.addEventListener('input', apply);
+document.querySelectorAll('[data-count]').forEach(el => {
+  const key = el.dataset.count;
+  el.textContent = rows.filter(r => key === 'all' || (key === 'unknown' ? ['unknown','error'].includes(r.dataset.status) : r.dataset.status === key)).length;
+});
+"""
+
+
+def _status_class(result: CheckResult) -> str:
+    return {
+        Status.REGISTERED: "registered",
+        Status.UNKNOWN: "unknown",
+        Status.ERROR: "error",
+        Status.NOT_REGISTERED: "negative",
+    }.get(result.status, "unknown")
+
+
+def _status_label(result: CheckResult) -> str:
+    return {
+        Status.REGISTERED: "registered",
+        Status.UNKNOWN: "unknown",
+        Status.ERROR: "error",
+        Status.NOT_REGISTERED: "not registered",
+    }.get(result.status, result.status.value)
+
+
+def _e(value: Any) -> str:
+    return html.escape(str(value), quote=True)
+
+
+def write_html(report: ScanReport, path: str | Path) -> None:
+    counts = report.counts()
+    intel = report.intel or {}
+    rows: list[str] = []
+    for r in report.results:
+        verified = '<span class="badge ok">verified ✔</span>' if r.verified else (
+            '<span class="badge">cached</span>' if r.cached else '<span class="muted">–</span>'
+        )
+        badges: list[str] = []
+        if r.control == "passed":
+            badges.append('<span class="badge ok">control ✔</span>')
+        if r.control == "failed":
+            badges.append('<span class="badge bad">control failed</span>')
+        details = detail_text(r)
+        if badges:
+            details += " " + " ".join(badges)
+        rows.append(
+            f'<tr class="{_status_class(r)}" data-status="{_e(r.status.value)}">'
+            f'<td class="site">{_e(r.site)}</td>'
+            f'<td class="cat">{_e(r.category)}</td>'
+            f'<td>{_e(_status_label(r))}</td>'
+            f'<td class="conf">{int(round(r.confidence * 100))}%</td>'
+            f'<td>{verified}</td>'
+            f'<td class="reason">{_e(reason_label(r.reason) if r.status in (Status.UNKNOWN, Status.ERROR) else "-")}</td>'
+            f'<td class="src">{_e(r.source)}</td>'
+            f'<td>{_e(details)}</td>'
+            f"</tr>"
+        )
+
+    intel_rows: list[str] = []
+    if intel.get("provider"):
+        intel_rows.append(f"<dt>Mail provider</dt><dd>{_e(intel['provider'])}</dd>")
+    mx = intel.get("mx")
+    if isinstance(mx, dict) and mx.get("mx"):
+        hosts = ", ".join(str(m.get("host")) for m in mx["mx"][:4])
+        intel_rows.append(f"<dt>MX records</dt><dd class='mono'>{_e(hosts)}</dd>")
+    rdap = intel.get("rdap")
+    if isinstance(rdap, dict) and (rdap.get("created") or rdap.get("registrar")):
+        parts: list[str] = []
+        if rdap.get("created"):
+            age = rdap.get("age_days")
+            parts.append(
+                f"registered {_e(str(rdap.get('created'))[:10])}"
+                + (f" ({age / 365.25:.1f}y ago)" if isinstance(age, int) else "")
+            )
+        if rdap.get("registrar"):
+            parts.append(f"registrar {_e(rdap.get('registrar'))}")
+        if rdap.get("expires"):
+            parts.append(f"expires {_e(str(rdap.get('expires'))[:10])}")
+        intel_rows.append(f"<dt>Domain</dt><dd>{' · '.join(parts)}</dd>")
+    dns = intel.get("dns")
+    if isinstance(dns, dict):
+        dns_bits = [f"SPF {'✓' if dns.get('spf') else '✗'}"]
+        if dns.get("dmarc"):
+            policy = dns.get("dmarc_policy")
+            dns_bits.append("DMARC ✓" + (f" {_e(policy)}" if policy else ""))
+        else:
+            dns_bits.append("DMARC ✗")
+        if isinstance(rdap, dict) and rdap.get("dnssec") is not None:
+            dns_bits.append(f"DNSSEC {'✓' if rdap.get('dnssec') else '✗'}")
+        if dns.get("ns"):
+            dns_bits.append(f"NS {_e(dns['ns'][0])}" + (f" (+{len(dns['ns']) - 1})" if len(dns["ns"]) > 1 else ""))
+        intel_rows.append(f"<dt>DNS security</dt><dd>{' · '.join(dns_bits)}</dd>")
+    if intel.get("canonical") and intel.get("canonical") != report.email.lower():
+        intel_rows.append(f"<dt>Canonical alias</dt><dd>{_e(intel['canonical'])}</dd>")
+    flags = []
+    if intel.get("disposable"):
+        flags.append("disposable e-mail domain")
+    if intel.get("role_account"):
+        flags.append("role / shared mailbox")
+    if intel.get("typo_suggestion"):
+        flags.append(f"possible typo — did you mean @{intel['typo_suggestion']}?")
+    if flags:
+        intel_rows.append(f"<dt>Warnings</dt><dd>{_e(' · '.join(flags))}</dd>")
+    grav = intel.get("gravatar")
+    if isinstance(grav, dict) and grav.get("exists"):
+        profile = _e(grav.get("profile_url") or "")
+        name = _e(grav.get("display_name") or grav.get("username") or "exists")
+        if profile:
+            link = '<a href="' + profile + '" style="color:var(--accent)">' + profile + "</a>"
+        else:
+            link = ""
+        intel_rows.append(f"<dt>Gravatar</dt><dd>{name} {link}</dd>")
+    breaches = intel.get("breaches")
+    if isinstance(breaches, dict) and breaches.get("checked"):
+        if breaches.get("error"):
+            intel_rows.append(f"<dt>Breaches (HIBP)</dt><dd>{_e(breaches['error'])}</dd>")
+        elif breaches.get("breaches"):
+            items = "".join(
+                f"<li><strong>{_e(b.get('name'))}</strong> — {_e(b.get('title'))} ({_e(b.get('date'))})"
+                f"<span class='muted'> · {_e(', '.join(map(str, b.get('data_classes', [])[:6])))}</span></li>"
+                for b in breaches["breaches"]
+            )
+            intel_rows.append(f"<dt>Breaches (HIBP)</dt><dd>{breaches.get('count')} breach(es)<ul>{items}</ul></dd>")
+        else:
+            intel_rows.append("<dt>Breaches (HIBP)</dt><dd>none found</dd>")
+
+    intel_html = (
+        f"<div class='panel'><h2>Preflight intel</h2><dl class='kv'>{''.join(intel_rows)}</dl></div>"
+        if intel_rows
+        else ""
+    )
+
+    findings = report.findings()
+    finding_rows: list[str] = []
+    for group, label in GROUP_LABELS.items():
+        items = findings.get(group) or []
+        if not items:
+            continue
+        chips: list[str] = []
+        for item in items[:40]:
+            value = _e(item.get("value"))
+            sources = _e(", ".join(map(str, item.get("sources") or [])))
+            suffix = f' <span class="muted">· {sources}</span>' if sources else ""
+            chips.append(f'<span class="badge" style="white-space:normal">{value}{suffix}</span>')
+        if len(items) > 40:
+            chips.append(f'<span class="muted">+{len(items) - 40} more</span>')
+        finding_rows.append(f"<dt>{_e(label)}</dt><dd>{' '.join(chips)}</dd>")
+    findings_html = (
+        f"<div class='panel'><h2>Discovered details</h2><dl class='kv'>{''.join(finding_rows)}</dl></div>"
+        if finding_rows
+        else ""
+    )
+
+    assessment_html = ""
+    if report.options.get("mode") != "username":
+        assessment = report.assessment()
+        risk = assessment.get("risk") or {}
+        level = str(risk.get("level", "low")).lower()
+        badge_class = {"low": "ok", "moderate": "warn", "elevated": "warn", "high": "bad"}.get(level, "warn")
+        arows: list[str] = []
+        arows.append(
+            f"<dt>Exposure heuristic</dt><dd><span class='badge {badge_class}'>{_e(level.upper())} "
+            f"{risk.get('score', 0)}/100</span> <span class='muted'>· {assessment.get('registered', 0)} confirmed "
+            f"account(s) · identity link: {_e(assessment.get('identity_link'))} · confidence: "
+            f"{_e(risk.get('confidence'))}</span></dd>"
+        )
+        corr_rows = []
+        for corr in (assessment.get("correlations") or [])[:12]:
+            sites_text = ", ".join(map(str, corr.get("sites") or []))
+            corr_rows.append(
+                f"<li><strong>{_e(corr.get('value'))}</strong> <span class='muted'>"
+                f"({_e(corr.get('type'))}, {corr.get('site_count')} sites: {_e(sites_text)})</span></li>"
+            )
+        if corr_rows:
+            arows.append(f"<dt>Correlations</dt><dd><ul>{''.join(corr_rows)}</ul></dd>")
+        factor_rows = []
+        for factor in risk.get("factors") or []:
+            factor_rows.append(
+                f"<li><strong>{_e(factor.get('label'))}</strong> <span class='badge warn'>+{factor.get('points')}</span> "
+                f"<span class='muted'>{_e(factor.get('detail'))}</span></li>"
+            )
+        if factor_rows:
+            arows.append(f"<dt>Score factors</dt><dd><ul>{''.join(factor_rows)}</ul></dd>")
+        rec_rows = [
+            f"<li>{_e(rec)}</li>" for rec in (assessment.get("recommendations") or [])
+        ]
+        if rec_rows:
+            arows.append(f"<dt>Recommendations</dt><dd><ul>{''.join(rec_rows)}</ul></dd>")
+        arows.append(f"<dt>Note</dt><dd class='muted'>{_e(risk.get('note', ''))}</dd>")
+        assessment_html = (
+            f"<div class='panel'><h2>Assessment</h2><dl class='kv'>{''.join(arows)}</dl></div>"
+        )
+
+    username_html = ""
+    if report.username_results or report.username_meta:
+        umeta = report.username_meta or {}
+        handle_text = ", ".join("@" + str(h) for h in (umeta.get("usernames") or []))
+        note = (
+            f"{umeta.get('checked', 0)} probes across {umeta.get('sites', 0)} sites for {handle_text} "
+            "· indirect signals, not e-mail-confirmed"
+        )
+        urows: list[str] = []
+        for r in report.username_results:
+            handle = "@" + str((r.extra or {}).get("username", ""))
+            urows.append(
+                '<tr class="registered" data-status="registered">'
+                f'<td class="site">{_e(r.site)}</td>'
+                f"<td>{_e(handle)}</td>"
+                f'<td class="cat">{_e(r.category)}</td>'
+                f"<td>{_e(detail_text(r))}</td>"
+                "</tr>"
+            )
+        table_html = (
+            "<div style='overflow-x:auto'><table><thead><tr><th>Site</th><th>Handle</th>"
+            "<th>Category</th><th>Profile / Details</th></tr></thead><tbody>"
+            + "".join(urows)
+            + "</tbody></table></div>"
+            if urows
+            else "<div class='muted'>No username-derived profiles matched.</div>"
+        )
+        username_html = (
+            f"<div class='panel'><h2>Username-derived profiles ({len(report.username_results)})</h2>"
+            f"<div class='sub'>{_e(note)}</div>{table_html}</div>"
+        )
+
+    user_card = (
+        f'<div class="card cyan"><div class="n">{len(report.username_results)}</div>'
+        '<div class="l">Username hits</div></div>'
+        if report.username_results
+        else ""
+    )
+    generated = report.started_at
+    doc = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Passenger report — {_e(report.email)}</title>
+<style>{_HTML_STYLE}</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1><span>Passenger</span> report</h1>
+  <div class="sub">{_e(report.email)} · generated {_e(generated)} · {len(report.results)} sites in {report.duration_s:.1f}s</div>
+</header>
+<div class="cards">
+  <div class="card green"><div class="n">{counts.get('registered', 0)}</div><div class="l">Registered</div></div>
+  <div class="card yellow"><div class="n">{counts.get('unknown', 0)}</div><div class="l">Unknown</div></div>
+  <div class="card red"><div class="n">{counts.get('error', 0)}</div><div class="l">Errors</div></div>
+  <div class="card magenta"><div class="n">{counts.get('not_registered', 0)}</div><div class="l">Not registered</div></div>
+  {user_card}
+</div>
+{intel_html}
+{assessment_html}
+{findings_html}
+{username_html}
+<div class="toolbar">
+  <button class="tab active" data-filter="all">All</button>
+  <button class="tab" data-filter="registered">Registered</button>
+  <button class="tab" data-filter="unknown">Unknown / errors</button>
+  <button class="tab" data-filter="not_registered">Not registered</button>
+  <input id="q" type="search" placeholder="Filter by site, category, detail…">
+</div>
+<div class="panel" style="padding:0; overflow-x:auto;">
+<table>
+<thead><tr><th>Site</th><th>Category</th><th>Status</th><th>Confidence</th><th>Verified</th><th>Reason</th><th>Source</th><th>Details</th></tr></thead>
+<tbody>
+{''.join(rows)}
+</tbody>
+</table>
+</div>
+<footer>Passenger v{__version__} · precision-first OSINT: “unknown” results were blocked, rate limited, ambiguous or failed verification and are never counted as negatives. Username-derived profiles are indirect handle matches and are not e-mail-confirmed. Only scan addresses you are authorised to investigate.</footer>
+</div>
+<script>{_HTML_SCRIPT}</script>
+</body>
+</html>
+"""
+    Path(path).expanduser().write_text(doc, encoding="utf-8")
+
+
+def export_report(report: ScanReport, path: str | Path, fmt: str | None = None) -> str:
+    """Write a report in a format inferred from the extension (or explicit)."""
+
+    target = Path(path).expanduser()
+    chosen = (fmt or target.suffix.lstrip(".") or "json").lower()
+    if chosen in ("json",):
+        write_json(report, target)
+    elif chosen in ("csv",):
+        write_csv(report, target)
+    elif chosen in ("md", "markdown"):
+        write_markdown(report, target)
+    elif chosen in ("html", "htm"):
+        write_html(report, target)
+    else:
+        raise ValueError(f"unsupported report format: {chosen}")
+    return chosen

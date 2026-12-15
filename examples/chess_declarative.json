@@ -1,0 +1,25 @@
+{
+  "name": "chess_example",
+  "domain": "chess.com",
+  "category": "gaming",
+  "method": "availability_api",
+  "description": "Example declarative site definition: Chess.com public e-mail availability callback.",
+  "base_confidence": 0.95,
+  "request": {
+    "method": "GET",
+    "url": "https://www.chess.com/callback/email/available",
+    "params": {"email": "{email}"},
+    "headers": {
+      "Accept": "application/json",
+      "Referer": "https://www.chess.com/register"
+    }
+  },
+  "rules": {
+    "registered": [
+      {"status": [200, 226], "json_path": "isEmailAvailable", "equals": false}
+    ],
+    "not_registered": [
+      {"status": 200, "json_path": "isEmailAvailable", "equals": true}
+    ]
+  }
+}

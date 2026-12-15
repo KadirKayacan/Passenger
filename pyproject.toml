@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "passenger"
+version = "1.7.0"
+description = "Passenger — high-precision email account footprint scanner (OSINT)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Passenger contributors" }]
+dependencies = [
+  "httpx[http2]>=0.27",
+  "dnspython>=2.4",
+  "rich>=13.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/KadirKayacan/Passenger"
+Repository = "https://github.com/KadirKayacan/Passenger"
+Issues = "https://github.com/KadirKayacan/Passenger/issues"
+
+[project.optional-dependencies]
+holehe = ["holehe>=1.61"]
+userscanner = ["user-scanner>=1.5", "curl_cffi>=0.7,<1"]
+browser = ["curl_cffi>=0.7,<1"]
+all = ["holehe>=1.61", "user-scanner>=1.5", "curl_cffi>=0.7,<1"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+passenger = "passenger.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["passenger*"]
+
+[tool.setuptools.package-data]
+passenger = ["data/*.txt", "data/*.json"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

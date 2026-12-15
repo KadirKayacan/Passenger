@@ -1,0 +1,7 @@
+httpx[http2]>=0.27
+dnspython>=2.4
+rich>=13.0
+# Optional community packs (enable 300+ platforms with the compatibility bridges)
+# holehe>=1.61
+# user-scanner>=1.5
+# curl_cffi>=0.7,<1
