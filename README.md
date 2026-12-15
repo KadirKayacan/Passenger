@@ -3,147 +3,144 @@
 [![CI](https://github.com/KadirKayacan/Passenger/actions/workflows/ci.yml/badge.svg)](https://github.com/KadirKayacan/Passenger/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Passenger**, bir e-posta adresinin hangi sitelerde hesabı olduğunu tespit etmek ve bulunan hesaplardan kimlik bilgileri toplamak için tasarlanmış, doğruluk-öncelikli (precision-first) bir OSINT aracıdır. **2.500'den fazla platform** taranabilir:
+**Passenger** is a precision-first OSINT scanner for mapping where an e-mail address is registered and for extracting and assessing identity intelligence from confirmed accounts. It supports **4,000+ platform checks**:
 
-- **E-posta tabanlı 437 modül** — alias birleştirme sonrası **435 tekil platform** (yetişkin siteler dahil; yetişkin hariç varsayılan **421 modül / 419 platform**). Aynı platformu tarayan farklı paketler artık **yedekleme zinciri (fallback)** olarak birlikte çalışır:
-  - **40 yüksek güvenilirlikli yerel (native) modül** — her biri canlı test edilmiş, kendi doğrulama mantığımızla (Flickr parola-sıfırlama modülü `--include-intrusive` arkasında).
-  - **196 MailAccess birincil modülü** (MIT; 230 deklaratif spesifikasyon: 137 yeni platform + 59 eski `holehe` platformu için güncel karşılık + 34 native/user-scanner yedeği). 131 XenForo forumu + Steam, edX, Evernote, RocketReach, Femometer, My Period Tracker ve daha fazlası.
-  - **184 `user-scanner` topluluk modülü** (MIT lisanslı, aktif bakımlı paket; 16'sı yetişkin).
-  - **18 `holehe` birincil legacy modülü** (diğer 59'u MailAccess birincil + holehe yedeği olarak korunur; düşük güven etiketli).
-- **Kullanıcı adı tabanlı 3.588 ek platform** (`--usernames` veya `passenger username`) — e-posta yerel kısmından ve bulunan kullanıcı adlarından türetilen handle'larla dolaylı tarama. `user-scanner` (2.274) + MailAccess doğrulanmış username kataloğu (1.314 yeni) birlikte kullanılır. Toplam desteklenen platform: **4.000+** (yetişkin dahil 4.050 modül).
-- **Bulgu zenginleştirme:** kayıtlı hesaplardan kullanıcı adı, görünen ad, telefon ipucu, e-posta, profil linki, avatar, biyografi, konum, hesap tarihi, bağlı hesaplar ve diğer hesap detayları çıkarılır; konsol, JSON, CSV, Markdown ve HTML raporlarında ayrı bölümde sunulur.
-- **Alan adı istihbaratı:** RDAP ile kayıt tarihi/yenilenme/registrar/DNSSEC, DNS ile SPF, DMARC politikası ve nameserver kayıtları; genç alan adı, DMARC eksikliği gibi uyarılar.
-- **Değerlendirme (Assessment):** platformlar arası korelasyonlar (aynı kullanıcı adı/isim/telefon/avatar kaç sitede?), açıklanabilir 0–100 maruziyet skoru, güven düzeyi ve somut öneriler.
-- Sınırsız **deklaratif JSON** ve **Python eklentisi** desteği.
+- **421 e-mail-based modules** by default (437 including adult sites) — **435 unique e-mail platforms** after alias merging (419 by default):
+  - **40 high-confidence native modules**, each live-tested with its own verification logic (the Flickr password-reset module is gated behind `--include-intrusive`).
+  - **196 primary MailAccess modules** (MIT; 229 declarative specs: 137 new platforms + 59 updated checks for legacy `holehe` platforms + 33 fallbacks for native/user-scanner overlaps). Includes 131 XenForo forums, Steam, edX, Evernote, RocketReach, Femometer, My Period Tracker and more.
+  - **167 default `user-scanner` community modules** (MIT, actively maintained; 183 including adult sites), loaded with conservative confidence.
+  - **18 primary `holehe` legacy modules** (the other 59 legacy names are kept as fallback chains; low-confidence labels).
+  - Same-name modules across packs now run as a **fallback chain** (`native → user-scanner → MailAccess → holehe`).
+- **3,588 additional username-based platforms** (3,613 including adult) via `--usernames` or `passenger username` — indirect scanning with handles derived from the e-mail local part and discovered usernames. Combines `user-scanner` (2,274) and the MailAccess validated username catalogue (1,314 new platforms).
+- **Findings extraction:** confirmed accounts yield usernames, display names, phone hints, alternate e-mails, profile URLs, avatars, bios, locations, account dates, linked accounts and other account details in terminal, JSON, CSV, Markdown and HTML reports.
+- **Domain intelligence:** RDAP registration date/registrar/DNSSEC plus DNS SPF, DMARC policy and nameserver records; flags young domains and missing/weak DMARC.
+- **Assessment:** cross-platform correlations (same username/name/phone/avatar across sites), an explainable 0–100 exposure heuristic, confidence level and concrete recommendations.
+- Unlimited **declarative JSON** and **Python plugin** extensibility.
 
-> ⚠️ **Yalnızca yetkili kullanım:** Passenger yalnızca sahibi olduğunuz veya açıkça izin aldığınız adreslerde kullanılmak üzere tasarlanmıştır. Kimlik bilgisi kullanmaz, hesaba giriş yapmaz; yalnızca sitelerin herkese açık "bu e-posta kayıtlı mı / müsait mi" uç noktalarını nazikçe sorgular. Sorumluluk kullanıcıya aittir.
+> ⚠️ **Authorised use only:** Passenger is designed only for e-mail addresses you own or are explicitly authorised to investigate. It does not use credentials or log in; it politely queries publicly reachable "is this e-mail registered / available" endpoints. Intrusive checks that may send a password-reset e-mail (currently Flickr) are disabled unless `--include-intrusive` is explicitly passed. You are responsible for lawful use.
 
 ---
 
-## Neden Passenger?
+## Why Passenger?
 
-Piyasadaki klasik araçlar her başarısız isteği "kayıtlı değil" gibi gösterebilir; bot duvarı, captcha, rate limit veya değişmiş HTML yüzünden **yanlış negatif** üretir. Passenger bunu çok katmanlı bir doğruluk modeliyle çözer:
+Classic tools can present any failed request as "not registered", producing **false negatives** because of bot walls, captchas, rate limits or changed HTML. Passenger addresses this with a multi-layer accuracy model:
 
-| Özellik | Ne yapar? |
+| Feature | What it does |
 |---|---|
-| **Dört durumlu sonuç** | `registered`, `not_registered`, `unknown`, `error`. Şüpheli her şey `unknown` olur; asla negatife dönüştürülmez. |
-| **Güven skoru** | Her sonuç 0–1 arası güven ve `high / medium / low` etiketi taşır; kanıt (evidence) alanı hangi sinyalin kullanıldığını gösterir. |
-| **Bağımsız doğrulama (`--verify`)** | Pozitif her bulgu ikinci kez sorgulanır (modüle özel doğrulayıcı varsa onunla, yoksa tekrar ile). Çelişki varsa sonuç `unknown / verification_conflict` olur. |
-| **Kontrol probu (varsayılan: pozitiflerde açık)** | Her pozitif bulgu için aynı siteye rastgele, kayıtsız olması kesin bir kontrol adresi gönderilir. Site kontrol adresini de "kayıtlı" derse uç nokta wildcard'dır ve sonuç `unknown / control_failed` olur. `--control` bunu negatiflere de uygular; `--no-control-positives` kapatır. |
-| **Bulgu zenginleştirme** | Onaylı hesapların modül çıktılarındaki tüm metadata ayrıştırılır: kullanıcı adları, isimler, telefon/e-posta ipuçları, profil linkleri, avatarlar, biyografiler, konumlar, tarihler, bağlı hesaplar ve hesap detayları (üyelik durumu, takipçi sayısı, dil/hesap türü…). |
-| **Alan adı istihbaratı** | RDAP kaydı (registrar, kayıt/yenilenme tarihi, alan adı yaşı, DNSSEC) + DNS (SPF, DMARC politikası, NS kayıtları) ön kontrol paneline ve raporlara eklenir. |
-| **Korelasyon ve değerlendirme** | Aynı kullanıcı adı/isim/telefon/avatar'ın kaç platformda tekrarlandığı hesaplanır; her puanın gerekçesiyle açıklanan 0–100 maruziyet skoru, kimlik bağlantı gücü ve öneriler üretilir. |
-| **Kullanıcı adı pivotu** | E-posta yerel kısmı, kanonik alias'ı ve keşfedilen kullanıcı adları 3.588 sitelik username kataloğuna (`user-scanner` + MailAccess) karşı taranır (dolaylı sinyal, ayrı bölümde). |
-| **Eksiksiz standart çıktı** | Standart tarama kayıtlı, bilinmeyen (sebep + detay) ve kayıtlı olmayan tüm sonuçları varsayılan olarak gösterir; `--only-used`, `--no-show-unknown`, `--no-all` ile kısaltılabilir. |
-| **Platform alias birleştirme** | Aynı platformu iki farklı modül adıyla tarayan sonuçlar (`chess`/`chess_com`, `twitter`/`x`) tek sonuçta birleştirilir; hiçbir platform iki kez raporlanmaz. |
-| **Negatif doğrulama** | `--verify-negatives` negatifleri de yeniden dener. `--paranoid` = doğrulama + negatif doğrulama + kontrol + 2 tekrar. |
-| **Zengin ön kontrol** | MX/DNS doğrulaması, sağlayıcı tespiti (Google Workspace, Microsoft 365, Proton…), 11.700+ geçici (disposable) alan adı, rol hesabı tespiti, yazım hatası önerisi, Gmail/plus alias farkındalığı. |
-| **Tarayıcı parmak izi taklidi** | Opsiyonel `curl_cffi` ile DataDome/Cloudflare TLS kontrollerini aşan oturumlar (CodePen, GitHub gibi sitelerde). |
-| **Opsiyonel sızıntı kontrolü** | `--breaches` ile Have I Been Pwned API'si (anahtar varsa) ihlal raporu. |
-| **Nazik HTTP motoru** | Host başına eşzamanlılık + minimum gecikme + jitter, global eşzamanlılık, HTTP/2, retry, zaman aşımı, proxy, özel UA. |
-| **Zengin çıktı** | Renkli terminal raporu, JSON, CSV, Markdown ve aranabilir/filtrelenebilir tek dosya HTML raporu. |
-| **Önbellek** | SQLite önbelleği (e-postalar hash'lenerek saklanır); geçici hata/engel sonuçları önbelleğe yazılmaz. |
-| **Genişletilebilirlik** | Kod yazmadan JSON ile site tanımı (`sites.d/*.json`), Python eklentileri (`@site`) ve iki topluluk köprüsü. |
+| **Four-state verdict** | `registered`, `not_registered`, `unknown`, `error`. Anything uncertain becomes `unknown` and is never turned into a negative. |
+| **Confidence score** | Every result carries a 0–1 confidence and a `high / medium / low` label; the evidence field shows which signal was used. |
+| **Independent verification (`--verify`)** | Every positive finding is checked again (with a module-specific verifier when available, otherwise by repeating the probe). Conflicts become `unknown / verification_conflict`. |
+| **Control probe (on for positives by default)** | For every positive result, a random control address that is almost certainly unregistered is sent to the same site. If the site reports the control as registered too, the endpoint is a wildcard and the result becomes `unknown / control_failed`. `--control` also applies this to negatives; `--no-control-positives` disables it. |
+| **Findings enrichment** | Metadata from confirmed accounts is parsed: usernames, names, phone/e-mail hints, profile links, avatars, bios, locations, dates, linked accounts and account details (status, follower counts, language/account type, etc.). |
+| **Username pivot** | The e-mail local part, its canonical alias and discovered usernames are scanned across a 3,588-site username catalogue (indirect signal, reported separately). |
+| **Platform alias merging** | Results for the same platform under different module names (`chess`/`chess_com`, `twitter`/`x`) are merged; no platform is reported twice. |
+| **Complete default output** | Standard scans show registered, unknown (reason + detail) and not-registered results by default; shorten with `--only-used`, `--no-show-unknown`, `--no-all`. |
+| **Domain intelligence** | RDAP registration data (registrar, creation/expiry dates, domain age, DNSSEC) and DNS security records (SPF, DMARC policy, nameservers). |
+| **Correlation and assessment** | Counts how often the same username/name/phone/avatar repeats across platforms; produces an explainable 0–100 exposure score, identity-link strength and recommendations. |
+| **Browser fingerprint impersonation** | Optional `curl_cffi` sessions to pass DataDome/Cloudflare TLS checks (CodePen, GitHub and similar sites). |
+| **Optional breach check** | Have I Been Pwned query with `--breaches` when an API key is available. |
+| **Polite HTTP engine** | Per-host concurrency limit, minimum interval + jitter, global concurrency, HTTP/2, retries, timeout, proxy and custom UA. |
+| **Rich exports** | Colour terminal report, JSON, CSV, Markdown and a searchable/filterable standalone HTML report. |
+| **Cache** | SQLite cache (e-mails stored only as hashed keys); transient failures/blocks are not cached. |
 
 ---
 
-## Kurulum
+## Installation
 
-Depo: `~/Passenger` — sanal ortam tüm paketlerle hazır kuruludur:
+Repository: `~/Passenger` — a ready-to-use virtual environment is installed, and the `passenger` command is on your PATH:
 
 ```bash
 cd ~/Passenger
-passenger version          # PATH'e symlink kurulu: ~/.local/bin/passenger
+passenger version
 ```
 
-Sıfırdan kurulum:
+Clean installation:
 
 ```bash
 cd ~/Passenger
 python3 -m venv .venv
-.venv/bin/pip install -e ".[all,dev]"       # native + user-scanner + holehe + curl_cffi + test
-# Sadece native isterseniz:
-.venv/bin/pip install -e .                  # 39 native modül, ek paket gerekmez
+.venv/bin/pip install -e ".[all,dev]"        # native + user-scanner + holehe + curl_cffi + tests
+# Native-only installation:
+.venv/bin/pip install -e .                   # 40 native modules, no optional packs required
 ln -sf ~/Passenger/.venv/bin/passenger ~/.local/bin/passenger
 ```
 
-Opsiyonel paketler:
+Optional extras:
 
-| Extra | İçerik |
+| Extra | Contents |
 |---|---|
-| `pip install -e ".[userscanner]"` | `user-scanner` + `curl_cffi` (184 ek platform + tarayıcı taklidi) |
-| `pip install -e ".[holehe]"` | `holehe` (77 legacy modül: 18 birincil + 59 yedek) |
-| `pip install -e ".[all]"` | Hepsi (437 modül; MailAccess specs yerleşik olarak gelir) |
+| `pip install -e ".[userscanner]"` | `user-scanner` + `curl_cffi` (e-mail + username community catalogue + browser impersonation) |
+| `pip install -e ".[holehe]"` | `holehe` (77 legacy modules: 18 primary + 59 fallbacks) |
+| `pip install -e ".[all]"` | Everything (437 e-mail modules; MailAccess specs are bundled) |
 
 ---
 
-## Hızlı kullanım
+## Quick usage
 
 ```bash
-# Tam tarama (native + user-scanner + holehe)
-passenger scan kullanici@example.com
+# Full scan (native + MailAccess + user-scanner + holehe) — shows all result sections
+passenger scan user@example.com
 
-# Sadece kayıtlı olunan siteleri göster
-passenger kullanici@example.com --only-used
+# Only confirmed accounts (short view)
+passenger user@example.com --only-used
 
-# Belirsiz/engellenen probları da listele
-passenger kullanici@example.com --only-used --show-unknown
+# Hide unknown / negative sections from the default full report
+passenger user@example.com --no-show-unknown --no-all
 
-# Maksimum doğruluk: pozitif + negatif doğrulama + wildcard kontrol probu
-passenger kullanici@example.com --paranoid --only-used
+# Maximum accuracy: verify positives + negatives + control probes + retries
+passenger user@example.com --paranoid --only-used
 
-# Raporlar (format uzantıdan otomatik seçilir)
-passenger kullanici@example.com -o rapor.html
-passenger kullanici@example.com -o rapor.json --html rapor.html --csv rapor.csv --md rapor.md
+# Reports (format inferred from the extension)
+passenger user@example.com -o report.html
+passenger user@example.com -o report.json --html report.html --csv report.csv --md report.md
 
-# Sadece yerel (en yüksek güven) modüller; en hızlı ve en kesin sonuç
-passenger kullanici@example.com --source native --paranoid --only-used
+# Native-only modules (highest confidence, fastest)
+passenger user@example.com --source native --paranoid --only-used
 
-# Belirli topluluk paketi
-passenger kullanici@example.com --source userscanner --only-used
-passenger kullanici@example.com --source native,userscanner --only-used
+# Community pack only
+passenger user@example.com --source userscanner --only-used
+passenger user@example.com --source native,userscanner --only-used
 
-# HIBP ihlal kontrolü
-HIBP_API_KEY=xxx passenger kullanici@example.com --breaches --only-used
+# HIBP breach check
+HIBP_API_KEY=xxx passenger user@example.com --breaches --only-used
 
-# Gmail alias'larını da tara (nokta ve +etiket varyantları)
-passenger "ad.soyad+alisveris@gmail.com" --aliases --only-used
+# Gmail alias variants (dots / plus addressing)
+passenger "first.last+shopping@gmail.com" --aliases --only-used
 
-# Belirli siteler / kategoriler
-passenger kullanici@example.com --sites instagram,pinterest,github,envato,codecademy --show-unknown
-passenger kullanici@example.com --categories social,development,identity,creator
-passenger kullanici@example.com --include-adult          # varsayılan olarak yetişkin siteler hariç
+# Specific sites / categories
+passenger user@example.com --sites instagram,pinterest,github,envato,codecademy --show-unknown
+passenger user@example.com --categories social,development,identity,creator
+passenger user@example.com --include-adult          # adult sites excluded by default
 
-# Kullanıcı adı pivotu (3.588 ek platform; dolaylı sinyal, ayrı bölümde raporlanır)
-passenger scan kullanici@example.com --usernames --only-used
-passenger scan kullanici@example.com --usernames --username-categories development,social
+# Username pivot (3,588 extra platforms; indirect signal, separate section)
+passenger scan user@example.com --usernames --only-used
+passenger scan user@example.com --usernames --username-categories development,social
 
-# Sadece kullanıcı adı taraması (e-posta olmadan)
-passenger username kullaniciadi --categories development,social
-passenger modules --kind username      # 3.588 username platformunu listele
-passenger username kullaniciadi --sites github,instagram,reddit,steam \
-  -o kullanici.html --json > kullanici.json
+# Username-only scan (without an e-mail)
+passenger username johndoe --categories development,social
+passenger modules --kind username      # list the 3,588 username platforms
+passenger modules --kind email|username|all
 
-# Daha hızlı tarama: pozitif kontrol probunu kapat
-passenger scan kullanici@example.com --no-control-positives --only-used
+# Intrusive checks (may send a password-reset e-mail to existing accounts)
+passenger scan user@example.com --sites flickr --include-intrusive
 
-# Modül ve ön kontrol
+# Module catalogue and preflight intel
 passenger modules
 passenger modules --category social --json
-passenger intel kullanici@example.com --breaches
+passenger intel user@example.com --breaches
 passenger cache path
 passenger cache clear
 ```
 
-> `passenger kullanici@example.com` yazımı `passenger scan kullanici@example.com` ile eşdeğerdir.
+> `passenger user@example.com` is equivalent to `passenger scan user@example.com`.
 
-### Örnek çıktı
+### Sample output
 
 ```text
 Passenger v1.7.0  ·  e-mail account footprint scanner
 
-ornek@example.com
-canonical alias: ornek@example.com · 419 sites checked in 31.7s
+example@example.com
+canonical alias: example@example.com · 419 sites checked in 31.7s
 ╭────────────────────────── Preflight intel ──────────────────────────╮
 │ mail routing: Google Workspace (gmail-smtp-in.l.google.com, …)      │
 ╰─────────────────────────────────────────────────────────────────────╯
@@ -154,7 +151,7 @@ Registered (29)
   pinterest    social          97%       ✔     native        e-mail already registered with Pinterest
   github       development     96%       ✔     native        e-mail is published on GitHub profile @…
   envato       shopping        97%       ✔     native        e-mail already in use on Envato
-  canva        creator         83%       ✔     userscanner   community module canva reports the account exists
+  canva        creator         85%       ✔     userscanner   community module canva reports the account exists
   quora        community       85%       ✔     userscanner   email_confirmed: True
   …
 
@@ -174,124 +171,167 @@ Registered (29)
 │ Recommendations: 1) Change passwords for breached services …       │
 ╰─────────────────────────────────────────────────────────────────────╯
 
-Unknown / not verifiable (114) — codepen, replit, chess, protonmail, spotify, notion, amazon, …
-  (blocked, rate limited, ambiguous or failed probes; use --show-unknown for details)
+Unknown / not verifiable (114)
+Reasons: blocked 55 · rate_limited 29 · ambiguous 27 · module_error 25 · …
+  Site table with Reason / Source / Details…
+  (use --no-show-unknown to hide, --proxy for blocked hosts)
 
-Not registered (166) — use --all to list them
-
-╭────────────────────────────── Summary ──────────────────────────────╮
-│ registered 29 · not registered 166 · unknown 114 · verification on  │
-╰─────────────────────────────────────────────────────────────────────╯
+Not registered (166)
+  Site / Category / Confidence / Source / Details table…
+  (use --no-all to hide)
 ```
 
 ---
 
-## Standart tarama çıktısı artık eksiksiz
+## Standard scan output is now complete
 
-Standart `passenger scan` çalıştırması tüm sonuç kümelerini görünür biçimde sunar:
+A standard `passenger scan` run shows every result group:
 
-- **Registered:** onaylı hesaplar (site, kategori, güven, doğrulama, kaynak, detay),
-- **Discovered details:** tüm bulgular (kısaltma yok),
-- **Username-derived profiles:** varsa kullanıcı adı pivot sonuçları,
-- **Assessment:** korelasyonlar, skor faktörleri ve öneriler,
-- **Unknown / not verifiable:** sebep dağılımı + tüm bilinmeyen/hatalı probların detay tablosu,
-- **Not registered:** tüm negatif sitelerin detay tablosu.
+- **Registered:** confirmed accounts (site, category, confidence, verification, source, details),
+- **Discovered details:** all findings (no truncation),
+- **Username-derived profiles:** username pivot results if present,
+- **Assessment:** correlations, score factors and recommendations,
+- **Unknown / not verifiable:** reason breakdown + full table of unknown/error probes,
+- **Not registered:** full table of negative sites.
 
-Kısa özet için `--only-used`; bölüm gizlemek için `--no-show-unknown` / `--no-all` kullanın. JSON, CSV, Markdown ve HTML raporları her durumda tüm sonuçları içerir.
+Use `--only-used` for a short summary, and `--no-show-unknown` / `--no-all` to hide sections. JSON, CSV, Markdown and HTML reports always contain all results.
 
 ---
 
-## Doğruluk modeli ve hata kontrolleri
+## Accuracy model and error controls
 
-1. **Yetkili sinyal yoksa negatif yok.** Modüller yalnızca kesin "alınmış" / "müsait" yanıtı gördüğünde karar verir. 429, bot duvarı, captcha, beklenmeyen HTML/JSON, akış değişikliği → `unknown` (sebep kodu ile: `rate_limited`, `blocked`, `ambiguous`, `unsupported`, `timeout`, `network_error`, `module_error`…).
-2. **Pozitiflerin bağımsız doğrulaması.** `--verify` (varsayılan açık) her `registered` sonucunu ikinci kez sorgular. Gravatar'da MD5 birincil, SHA-256 + farklı host ikincil doğrulayıcıdır. İkinci prob farklı karar verirse sonuç `unknown / verification_conflict` olur.
-3. **Wildcard kontrol probu (varsayılan açık).** Her **pozitif** bulgu için aynı siteye `psgrctl<rastgele>@<aynı-domain>` adresi gönderilir. Uç nokta buna da "kayıtlı" derse sonuç `unknown / control_failed` olur. Kontrol probu geçerse güven +0.02 artar. `--control` bu probu negatiflere de uygular; `--no-control-positives` pozitif kontrolünü kapatır (daha hızlı).
-4. **Legacy/topluluk modülleri düşük güvenlidir.**
-   - `userscanner` pozitifleri 0.80, negatifleri 0.66 taban güvenle işaretlenir (`source: userscanner`).
-   - `holehe` pozitifleri 0.78, negatifleri 0.64 taban güvenle işaretlenir (`source: holehe`).
-   - Doğrulanamayan/bilinen güvenilmez modüller kara listededir: `office365` (wildcard Autodiscover yanıtı yanlış pozitif üretiyordu) her iki köprüde; `flickr` (uç nokta kapandı), `samsung`, `evernote`, `rocketreach` (bozuk/ölü uç noktalar) `holehe` köprüsünde.
-   - Native ile aynı ada sahip topluluk modülleri otomatik atlanır; native her zaman önceliklidir.
-5. **Yanlış pozitif üretmeyen özel modüller.**
-   - **GitHub:** arama API'si bulanık eşleşme yapabildiği için her aday profil yeniden çekilir ve yalnızca **birebir e-posta eşleşmesi** pozitif sayılır. Ardından güncel `/email_validity_checks` akışı denenir.
-   - **Discord / DevRant:** hesap oluşturmayı imkânsız kılmak için bilerek geçersiz kullanıcı adı/şifre veya boş alanlar gönderilir.
-   - **Amazon / Notion / Snapchat:** engellenen veya değişen akışlar negatif değil `unknown` kabul eder.
-   - **Envato:** Imperva WAF HTTP/2'yi 403 ile engellediği için modül ayrı bir HTTP/1.1 istemcisi kullanır (proxy/TLS ayarları korunur).
-   - **Instagram / Pinterest / CodePen / GitHub:** 2026 itibarıyla güncel uç noktalar kullanılır; CodePen Cloudflare TLS kontrolünü `curl_cffi` ile aşar (yoksa zarifçe `unknown`).
-   - **SoundCloud:** `client_id` sayfadan çıkarılır; DataDome captcha'sı `unknown / blocked` olur.
-6. **Hata sınıflandırması.** Ağ hatası, zaman aşımı, 429, WAF/Cloudflare, beklenmeyen yanıt ayrı ayrı raporlanır; hiçbiri yanlışlıkla "kayıtlı değil" sayılmaz. Geçici sonuçlar önbelleğe yazılmaz.
-7. **MX ön kontrolü.** Alan adının MX/A kaydı yoksa tarama `--force` olmadan durdurulur.
-8. **Platform alias birleştirme.** Aynı platformu tarayan farklı isimli modüller (`chess`/`chess_com`, `twitter`/`x`) tek sonuçta birleştirilir; çelişen sonuçlar `extra.merged_from` altında şeffaf biçimde saklanır.
-9. **Paketler arası yedekleme zinciri.** Aynı isimli modüller (`native → user-scanner → MailAccess → holehe`) tek bir bileşik kontrole dönüştürülür. Birincil modül `unknown`/hata verirse sıradaki paket denenir; sonuç `source` alanında gerçekte yanıt veren paketi, `extra.fallback` ise birincil modülün neden başarısız olduğunu gösterir. Pozitifler her zaman kabul edilir; ancak `holehe` gibi düşük güvenli bir yedeğin negatifi, birincil modül engellenmişken onun yerine yazılmaz (yanlış negatifi önlemek için).
-10. **Canlı doğrulama testi.** Var olmayan bir test adresiyle 419 platformluk tam taramada **0 yanlış pozitif** alınmıştır; gerçek bir test adresinde (`test@gmail.com`) 100+ kayıt doğrulandı; MailAccess forum paketinde de test adresinde 17 kayıt doğrulanırken var olmayan adreste 0 kayıt bulundu. Kullanıcı adı kataloğunda var olmayan rastgele bir handle ile tarama yapılarak yanlış eşleşme olmadığı doğrulandı. **74 otomatik test** ağa çıkmadan motoru, köprüleri, ayrıştırıcıları, değerlendirmeyi ve çıktıyı doğrular.
+1. **No authoritative signal → no negative.** Modules only decide when they see an unambiguous "taken" / "available" response. 429, bot walls, captchas, unexpected HTML/JSON, flow changes → `unknown` (with a reason code: `rate_limited`, `blocked`, `ambiguous`, `unsupported`, `timeout`, `network_error`, `module_error`…).
+2. **Independent verification of positives.** `--verify` (on by default) re-queries every `registered` result. Gravatar uses MD5 as primary and SHA-256 on another host as secondary. If the second probe disagrees, the result becomes `unknown / verification_conflict`.
+3. **Wildcard control probe (on by default).** For every **positive** finding, a random address `psgrctl<random>@<same-domain>` is sent to the same site. If the endpoint reports that address as registered too, the result becomes `unknown / control_failed`. A passed control adds +0.02 confidence. `--control` also probes negatives; `--no-control-positives` disables positive controls for speed.
+4. **Community and legacy modules carry lower confidence.**
+   - `userscanner` positives have a 0.80 base, negatives 0.66 (`source: userscanner`).
+   - `holehe` positives have a 0.78 base, negatives 0.64 (`source: holehe`).
+   - Unreliable modules are blocklisted: `office365` (wildcard Autodiscover false positives) in both bridges; `flickr` in user-scanner/MailAccess (broken Cognito SignUp check); `samsung`, `evernote`, `rocketreach` in the holehe bridge. The built-in Flickr module is gated behind `--include-intrusive`.
+   - Community modules with the same name as a native module are used as fallbacks only.
+5. **Specialised precision checks.**
+   - **GitHub:** the search API is fuzzy, so every candidate profile is re-fetched and only an exact e-mail match is positive. The current `/email_validity_checks` flow is tried next.
+   - **Discord / DevRant:** deliberately invalid credentials or blank fields make account creation impossible.
+   - **Amazon / Notion / Snapchat:** blocked or changed flows become `unknown`, never negative.
+   - **Envato:** uses a dedicated HTTP/1.1 client because its Imperva WAF rejects HTTP/2 with 403 (proxy/TLS options preserved).
+   - **Instagram / Pinterest / CodePen / GitHub:** current 2026 endpoints; CodePen bypasses Cloudflare TLS checks with `curl_cffi` (otherwise gracefully `unknown`).
+   - **SoundCloud:** extracts `client_id` from the page; DataDome captchas become `unknown / blocked`.
+6. **Error classification.** Network errors, timeouts, 429s, WAF/Cloudflare blocks and unexpected responses are reported separately; none is ever counted as "not registered". Transient results are not cached.
+7. **MX preflight.** If the domain has no MX/A record, scanning stops unless `--force` is passed.
+8. **Platform alias merging.** Modules covering the same platform under different names (`chess`/`chess_com`, `twitter`/`x`) are merged; conflicting outcomes are kept transparently in `extra.merged_from`.
+9. **Cross-pack fallback chain.** Same-name modules (`native → user-scanner → MailAccess → holehe`) become one composite check. If the primary is `unknown`/errors, the next pack is tried; `source` shows which pack actually answered and `extra.fallback` records why the primary failed. Positives are always accepted; however, a low-trust `holehe` negative does not overwrite a blocked primary (to avoid false negatives).
+10. **Live validation.** A full scan of a non-existent test address across 419 platforms produced **0 false positives**; a real test address returned 100+ confirmed records; the MailAccess forum pack produced 0 hits on the non-existent address and 17+ verified hits on the test address. Username catalogue scans with a random non-existent handle produced no false matches. **74 automated tests** verify the engine, bridges, parsers, assessment and outputs without network access.
 
-### Güven etiketleri
+### Confidence labels
 
-| Güven | Aralık | Anlam |
+| Confidence | Range | Meaning |
 |---|---|---|
-| `high` | ≥ 0.80 | Güçlü, genellikle JSON tabanlı kesin sinyal |
-| `medium` | 0.55–0.79 | Doğrulanamayan pozitif veya topluluk modülü sonucu |
-| `low` | < 0.55 | Zayıf/çelişkili sinyal |
+| `high` | ≥ 0.80 | Strong, usually JSON-based, authoritative signal |
+| `medium` | 0.55–0.79 | Unverified positive or community-module verdict |
+| `low` | < 0.55 | Weak/conflicting signal (rarely shown) |
 
 ---
 
-## Yerel (native) modüller — 40 adet
+## Native modules — 40
 
-Her biri canlı test edilmiş uç noktalar ve kesin ayrıştırma ile:
+Each live-tested, with precise parsing:
 
-| Kategori | Siteler |
+| Category | Sites |
 |---|---|
-| Kimlik / e-posta | `gravatar`, `microsoft`, `firefox` (Mozilla Hesabı, HTTP/2), `protonmail`, `adobe`, `behance` (Adobe ID) |
-| Sosyal | `twitter` (X), `instagram`, `discord`, `pinterest`, `snapchat`, `plurk` |
-| Geliştirici | `github`, `replit`, `codepen`, `codecademy`, `hackerrank`, `huggingface`, `devrant` |
-| İş / CRM / serbest çalışma | `atlassian`, `hubspot`, `insightly`, `freelancer`, `coursera`, `anydo` |
-| Eğlence / medya / içerik üretici | `disney`, `stremio`, `spotify`, `soundcloud`, `flickr` (kapılı) |
-| Oyun / fitness / topluluk | `chess`, `myfitnesspal`, `nextdoor` |
-| Alışveriş / etkinlik / hosting | `envato`, `amazon`, `eventbrite`, `neocities` |
-| CMS / üretkenlik / öğrenme | `wordpress`, `notion`, `duolingo` |
+| Identity / e-mail | `gravatar`, `microsoft`, `firefox` (Mozilla Account, HTTP/2), `protonmail`, `adobe`, `behance` (Adobe ID) |
+| Social | `twitter` (X), `instagram`, `discord`, `pinterest`, `snapchat`, `plurk` |
+| Developer | `github`, `replit`, `codepen`, `codecademy`, `hackerrank`, `huggingface`, `devrant` |
+| Business / CRM / freelance | `atlassian`, `hubspot`, `insightly`, `freelancer`, `coursera`, `anydo` |
+| Entertainment / media / creator | `disney`, `stremio`, `spotify`, `soundcloud`, `flickr` (gated) |
+| Gaming / fitness / community | `chess`, `myfitnesspal`, `nextdoor` |
+| Shopping / events / hosting | `envato`, `amazon`, `eventbrite`, `neocities` |
+| CMS / productivity / learning | `wordpress`, `notion`, `duolingo` |
 
-**Not:** Bazı siteler veri merkezi IP'lerine bot duvarı gösterir (ör. GitHub, Replit, Amazon, Notion, Snapchat bu ortamda engelli; Chess/Instagram zaman zaman 429 döndü). Passenger bunları yanlışlıkla "kayıtlı değil" saymaz; `unknown / blocked` veya `unknown / rate_limited` olarak raporlar. Ev/ofis ağınızda ilgili modüller çalışabilir. Engellenen siteler için `--source userscanner` bazı durumlarda daha iyi sonuç verir (ör. Instagram, Pinterest, CodePen, Envato native olarak da çalışır).
-
----
-
-## Opsiyonel topluluk paketleri
-
-### `user-scanner` köprüsü (184 aktif modül, MIT)
-
-`user-scanner` kuruluysa 213 aktif e-posta modülü taranır; native ile çakışanlar ve kara listedeki `office365` çıkarıldıktan sonra **184 platform** eklenir: `canva`, `figma`, `quora`, `stackoverflow`, `dropbox`, `facebook`, `medium`, `tumblr`, `deezer`, `quizlet`, `netflix` (hata verirse unknown), `gumroad`, `kick`, `vimeo`, `hackerone`, `hackthebox`, `rubygems`, `xda`, `etsy`, `flipkart`, `walmart`, `naturabuy`, `vivino`, `komoot`, `skyscanner`, `emirates`, `bbc`, `cnn`, `nytimes`, onlarca dil öğrenme uygulaması ve daha fazlası. Yetişkin kategorisi (`--include-adult`) 16 modül içerir.
-
-- Kaynak etiketi: `source: userscanner`, yöntem: `community`.
-- Ek alanlar (telefon, kullanıcı adı, doğrulama durumu, URL, medya) `extra` alanında raporlanır; detay sütununda özetlenir.
-- Modül hatası/rate limit/WAF yanıtları `unknown`'a çevrilir, asla negatif sayılmaz.
-- `--proxy` ayarı hem `curl_cffi` hem de modüllerin kendi `httpx` istemcilerine aktarılır.
-- İstemezseniz `--no-userscanner` veya `--source native` kullanın.
-
-### `holehe` köprüsü (77 modül: 18 birincil + 59 yedek)
-
-`holehe` kuruluysa eski topluluk modülleri yüklenir; native ve `user-scanner` ile çakışanlar ile kara listedeki bozuk modüller çıkarılır. Sonuçlar `source: holehe` etiketiyle ve daha düşük güvenle gelir. `--no-holehe` ile kapatılabilir.
-
-### `MailAccess` deklaratif spesifikasyonları (230 kontrol, MIT)
-
-[MailAccess](https://github.com/KatrielMoses/MailAccess) (MIT) projesinin e-posta varlık kontrol spesifikasyonları gömülü olarak gelir (`passenger/data/mailaccess_email_specs.json`): **230 etkin, intrusive olmayan kontrol** (131 XenForo forumu, Steam, edX, Evernote, RocketReach, Femometer, My Period Tracker ve diğerleri). Bunların 137'si yeni platform, 93'ü diğer paketlerde zaten bulunan isimler için güncel/alternatif kontroldür.
-
-Spesifikasyon motoru:
-- Prefetch + token çıkarma (regex, before/after, cookie; boş `_xfToken` kabul edilir), form/json/raw gövde, `exists` / `absent` / `rate_limited` / `inconclusive` verdict eşlemesi.
-- **Çok dilli XenForo login oracle'ı:** JSON içine gömülü HTML (`html.content`, `templateHtml`, `errors`) çözülür; İngilizce, Rusça, Ukraynaca, Fince, Vietnamca, İspanyolca, Fransızca, İtalyanca, Portekizce, Lehçe, Hollandaca, Çekçe/Slovakça, Almanca, Arapça, Türkçe, Endonezce, Çince ve Japonca "kullanıcı bulunamadı" / "şifre yanlış" mesajları ayrıştırılır.
-- **Yönlendirme koruması:** 301/302/307/308 yanıtlarında POST gövdesi korunarak hedef URL'ye aynı metotla tekrar gidilir.
-- **Sertleştirme:** HTTP 200 dönen bot/captcha sayfaları da challenge sayılır; yalnızca HTTP durum koduna dayanan kurallar boş veya JSON olmayan gövdede uygulanmaz (yanlış pozitif/negatif önleme).
-- Standart istek 403/challenge'a takılırsa `curl_cffi` tarayıcı taklidiyle yeniden denenir.
-- Kaynak etiketi `source: mailaccess`; `--no-mailaccess` veya `--source native` ile kapatılabilir.
+**Note:** Some sites show bot walls to data-centre IPs (e.g. GitHub, Replit, Amazon, Notion, Snapchat are blocked in this environment; Chess/Instagram occasionally return 429). Passenger never reports those as "not registered"; it shows `unknown / blocked` or `unknown / rate_limited`. They may work on your home/office network.
 
 ---
 
-## Alan adı istihbaratı (RDAP + DNS)
+## Optional community packs
 
-Her taramada MX kayıtlarının yanı sıra alan adının kamuya açık kayıt bilgileri toplanır (`--no-mx-check` bu adımı da atlar):
+### `user-scanner` bridge (167 active e-mail modules by default, MIT)
 
-- **RDAP:** kayıt tarihi, yaş (gün/yıl), son değişiklik, bitiş tarihi, registrar, alan adı durumları, nameserver'lar, DNSSEC imzası. `rdap.org` üzerinden TLD'nin RDAP servisine sorgu atılır; servis yoksa zarifçe boş kalır.
-- **DNS:** SPF kaydı (`v=spf1`), DMARC kaydı ve politikası (`p=none/quarantine/reject`), NS kayıtları.
-- Bu veriler ön kontrol panelinde, JSON `intel.dns` / `intel.rdap` alanlarında, HTML ve Markdown raporlarında gösterilir; assessment hesaplamasında (genç alan adı, DMARC eksikliği/`p=none`) kullanılır.
+If `user-scanner` is installed, its 213 active e-mail modules are loaded; after removing overlaps with native modules and the blocklisted `office365`/`flickr`, **167 default platforms (183 with adult)** are added: `canva`, `figma`, `quora`, `stackoverflow`, `dropbox`, `facebook`, `medium`, `tumblr`, `deezer`, `quizlet`, `gumroad`, `kick`, `vimeo`, `hackerone`, `hackthebox`, `rubygems`, `xda`, `etsy`, `flipkart`, `walmart`, `naturabuy`, `vivino`, `komoot`, `skyscanner`, `emirates`, `bbc`, `cnn`, `nytimes`, dozens of language-learning apps and more. The adult category (`--include-adult`) adds 16 modules.
 
-Örnek:
+- Source label: `source: userscanner`, method: `community`.
+- Extra fields (phone, username, verification state, URL, media) are reported in `extra` and summarised in the details column.
+- Module errors, rate limits and WAF responses become `unknown`, never negative.
+- `--proxy` applies to both `curl_cffi` and the modules' own `httpx` clients.
+- Disable with `--no-userscanner` or `--source native`.
+
+### `holehe` bridge (77 modules: 18 primary + 59 fallbacks)
+
+If `holehe` is installed, legacy community modules are loaded; overlaps with native/user-scanner/MailAccess modules and broken modules on the blocklist are excluded. Results carry `source: holehe` and lower confidence. Disable with `--no-holehe`.
+
+### `MailAccess` declarative e-mail specs (229 checks, MIT)
+
+E-mail existence specs from [MailAccess](https://github.com/KatrielMoses/MailAccess) (MIT) are bundled (`passenger/data/mailaccess_email_specs.json`): **229 enabled, non-intrusive checks** (131 XenForo forums, Steam, edX, Evernote, RocketReach, Femometer, My Period Tracker and others). 137 are new platforms and 92 are updated/fallback specs for names already covered by other packs.
+
+The spec engine supports:
+- Prefetch + token extraction (regex, before/after, cookie; empty `_xfToken` accepted), form/json/raw bodies, `exists` / `absent` / `rate_limited` / `inconclusive` verdicts.
+- **Multilingual XenForo login oracle:** JSON-wrapped HTML (`html.content`, `templateHtml`, `errors`) is decoded; "user not found" / "incorrect password" messages in English, Russian, Ukrainian, Finnish, Vietnamese, Spanish, French, Italian, Portuguese, Polish, Dutch, Czech/Slovak, German, Arabic, Turkish, Indonesian, Chinese and Japanese are recognised.
+- **Redirect preservation:** 301/302/307/308 responses are retried at the target URL with the same method and POST body.
+- **Hardening:** bot/captcha pages returned with HTTP 200 are treated as challenges; rules that only check HTTP status are not applied to empty or non-JSON bodies (prevents false positives/negatives).
+- Standard requests blocked by a 403/challenge are retried once with `curl_cffi` browser impersonation.
+- Source label `source: mailaccess`; disable with `--no-mailaccess` or `--source native`.
+
+---
+
+## Commonly "missing" platforms and their status
+
+If a major platform appears missing or `unknown`, it is usually due to the platform's own protection rather than a missing module:
+
+| Platform | Status | Explanation |
+|---|---|---|
+| **GitHub** | Module exists (`native`) | Returns registered when the public profile e-mail matches exactly. If the e-mail is private, the `/signup` e-mail validity endpoint is required; it returns DataDome 403 to data-centre IPs. It works on home networks/proxies; here `unknown / blocked` is the honest result. |
+| **Flickr** | Module exists (`native`, gated) | The old `user-scanner` Flickr module checked Cognito SignUp and now reports **every address as available** (false negative); it was removed. A real oracle based on Cognito `ForgotPassword` was added: existing accounts receive a code, unknown ones return `UserNotFoundException`. Because it sends e-mail it is behind `--include-intrusive`. |
+| **LinkedIn** | Not supported | Automated password-reset requests return anti-bot 999; the current reset flow may hide account existence behind a generic message. There is no reliable non-intrusive public existence API; it is not included to avoid false results. |
+| **TryHackMe** | Not supported | The signup endpoint (`/api/v2/auth/signup`) enforces reCAPTCHA and there is no separate public e-mail existence API. If the username is known, `passenger username <handle>` can scan the public profile. |
+| **Amazon / Notion / Snapchat** | Modules exist | Bot walls/flow changes cause `unknown` from data-centre IPs. The fallback chain no longer lets a low-trust legacy negative overwrite a blocked primary, so Amazon honestly stays `unknown` here. |
+| **Reddit, Twitch, TikTok, Apple, PayPal** | Not supported | These platforms have no public, captcha-free, side-effect-free e-mail existence query; unreliable endpoints were not added. |
+
+`--include-intrusive` only enables checks that may explicitly send a password-reset e-mail (currently Flickr). In a default scan such modules are disabled and appear as `unknown` with the reason displayed.
+
+---
+
+## Why are there "unknown" results?
+
+Passenger is precision-first: if a site does not give a **decisive** "registered" or "not registered" signal, the result is `unknown`; it is never converted into a negative by guesswork. A scan of a non-existent test address across 419 platforms produced:
+
+| Status | Before (v1.4) | Latest full scan (v1.5+) |
+|---|---:|---:|
+| `not_registered` | 206 | **256** |
+| `unknown` | 208 | **161** |
+| `error` | 5 | **2** |
+| False positives on test address | 0 | **0** |
+
+Distribution of `unknown` reasons (also shown by `--show-unknown`, in Markdown and in the JSON `unknown_reasons` field):
+
+- **`blocked` (55):** Cloudflare/DataDome/Imperva WAFs reject the data-centre IP with 403.
+- **`rate_limited` (29):** Site or module returns 429/rate-limit (e.g. Pinterest, Chess, HubSpot, some forums).
+- **`ambiguous` (27):** The site responded but the response matched no decisive marker (new captcha type, different HTML, empty body).
+- **`module_error` (25):** Community module could not find expected field/CSRF (Turnstile, GraphQL error, changed HTML).
+- **`unsupported` (15):** Prefetch token could not be extracted or the flow changed completely (dead vBulletin forums, Snapchat).
+- **`network_error` (11):** DNS failure, SSL interception or timeout on this network.
+
+**Unknown-reduction work in v1.5+:** decoding XenForo JSON-wrapped error messages + login oracle in 18 languages, empty `_xfToken` support, POST-preserving redirect handling, HTTP 200 challenge detection, requiring a JSON body for status-only rules, and the cross-pack fallback chain (14 results resolved by fallbacks). MailAccess unknown dropped from 94 to ~82–90 and not_registered rose from 43 to ~98; MailAccess hits on the test address rose from 17 to 45 (all passed verification/control).
+
+**Why do remaining unknowns not drop?** Because (1) the scan originates from a data-centre IP that many sites block as bots, (2) some old community modules/forums are dead or bot-protected, and (3) some sites genuinely return ambiguous/empty responses. A home network/residential proxy (`--proxy`), `--insecure` for local SSL interception, and lower `--concurrency` significantly reduce `blocked`/`network_error` counts.
+
+---
+
+## Domain intelligence (RDAP + DNS)
+
+Every scan collects public domain registration data in addition to MX records (`--no-mx-check` skips this step too):
+
+- **RDAP:** creation date, age (days/years), last change, expiry, registrar, domain statuses, nameservers, DNSSEC. Queried via `rdap.org`; absent TLD services are left empty gracefully.
+- **DNS:** SPF record (`v=spf1`), DMARC record and policy (`p=none/quarantine/reject`), NS records.
+- Displayed in the preflight panel, JSON `intel.dns` / `intel.rdap`, HTML and Markdown reports, and used by the assessment (young domain, missing/weak DMARC).
+
+Example:
 
 ```text
 domain: registered 1995-08-13 (31.3y ago) · registrar MarkMonitor Inc. · expires 2027-08-12
@@ -300,85 +340,87 @@ DNS: SPF ✓ · DMARC ✓ none · DNSSEC ✗ · NS ns1.google.com (+3)
 
 ---
 
-## Değerlendirme (Assessment) — korelasyon, skor ve öneriler
+## Assessment — correlations, score and recommendations
 
-`analysis.py` kayıtlı hesaplardan açıklanabilir bir değerlendirme üretir; JSON'da `assessment`, terminal/HTML/Markdown'da **Assessment** bölümü olarak yer alır:
+`analysis.py` builds an explainable assessment from confirmed accounts; it appears as `assessment` in JSON and as an **Assessment** section in terminal/HTML/Markdown:
 
-- **Korelasyonlar:** Bulgu gruplarında (kullanıcı adı, görünen ad, telefon, avatar, bağlı hesap) 2+ platformda tekrarlanan değerler; kaç sitede geçtiği ve hangi siteler olduğuyla listelenir. `identity_link` (`strong` / `partial` / `weak` / `none`) bu örtüşmeye göre hesaplanır.
-- **Maruziyet skoru (0–100):** Tamamen şeffaf bir sezgisel puanlamadır; her puan `factors` listesinde gerekçesiyle görünür:
-  - *Account spread* (0–25): onaylı hesap sayısı,
-  - *Sensitive categories* (0–25): finans, kimlik, iş, sosyal, alışveriş, yetişkin, geliştirme… ağırlıkları,
-  - *Recovery / linked identifiers* (0–16): telefon ipucu, alternatif e-posta, bağlı hesap,
-  - *Breach exposure (HIBP)* (0–20): `--breaches` ile sorgulandıysa ihlal sayısı,
-  - *Domain hygiene* (0–15): disposable/rol hesabı, 1 yaşından genç alan adı, SPF/DMARC eksikliği.
-  - Seviyeler: `low` (<15), `moderate` (<35), `elevated` (<60), `high` (≥60). Doğrulanmamış pozitif oranı %20'yi geçerse assessment güveni `medium` olur.
-- **Zaman çizelgesi:** Bulunan hesap oluşturulma tarihleri kronolojik listelenir.
-- **Öneriler:** İhlal varsa şifre/MFA, doğrulanmamış pozitiflerin elle incelenmesi, kurtarma bilgilerinin sıkılaştırılması, genç alan adı/DMARC uyarıları, yüksek hesap yayılımında alias kullanımı gibi somut adımlar.
+- **Correlations:** values (username, display name, phone, avatar, linked account) repeated across 2+ platforms, with counts and site lists. `identity_link` (`strong` / `partial` / `weak` / `none`) is derived from that overlap.
+- **Exposure score (0–100):** a fully transparent heuristic; every point appears with its reason in `factors`:
+  - *Account spread* (0–25): confirmed account count,
+  - *Sensitive categories* (0–25): finance, identity, business, social, shopping, adult, development… weights,
+  - *Recovery / linked identifiers* (0–16): phone hint, alternate e-mail, linked account,
+  - *Breach exposure (HIBP)* (0–20): breach count when `--breaches` is queried,
+  - *Domain hygiene* (0–15): disposable/role account, domain younger than a year, missing SPF/DMARC.
+  - Levels: `low` (<15), `moderate` (<35), `elevated` (<60), `high` (≥60). If the unverified-positive ratio exceeds 20%, assessment confidence becomes `medium`.
+- **Timeline:** discovered account creation dates listed chronologically.
+- **Recommendations:** concrete actions such as passwords/MFA for breached services, manual review of unverified positives, hardening recovery details, young-domain/DMARC warnings, alias use for high account spread.
 
-Bu skor bir gerçeklik hükmü değil, yalnızca listelenen faktörlere dayanan bir önceliklendirme aracıdır.
+This score is not a factual risk verdict; it is a prioritisation aid based only on the listed factors.
 
 ---
 
-## Bulgu zenginleştirme — “Discovered details”
+## Discovered details
 
-Kayıtlı hesaplardan elde edilen tüm metadata `findings` başlığı altında toplanır. Değerler büyük/küçük harf duyarsız tekilleştirilir ve hangi sitelerden geldiği kaydedilir:
+Metadata extracted from confirmed accounts is collected under `findings`. Values are deduplicated case-insensitively with their source sites:
 
-| Grup | Kaynak örnekleri |
+| Group | Example sources |
 |---|---|
-| `usernames` | Gravatar `preferredUsername`, GitHub `login`, Duolingo `username`, username paketi handle'ları |
-| `display_names` | Gravatar `formatted`, Pinterest/TikTok/YouTube isimleri, holehe `FullName` |
-| `emails` | holehe `emailrecovery`, modül `other_emails` / `recovery_email` |
-| `phones` | holehe `phoneNumber`, Allen/Vedantu telefon ipuçları, kullanıcı adı profillerindeki telefonlar |
-| `profile_urls` | GitHub, Duolingo, TikTok, Steam, Pinterest profilleri, Gravatar `urls` |
-| `avatars` | Gravatar, GitHub, Steam, TikTok, Pinterest, YouTube avatarları |
+| `usernames` | Gravatar `preferredUsername`, GitHub `login`, Duolingo `username`, username-pack handles |
+| `display_names` | Gravatar `formatted`, Pinterest/TikTok/YouTube names, holehe `FullName` |
+| `emails` | holehe `emailrecovery`, module `other_emails` / `recovery_email` |
+| `phones` | holehe `phoneNumber`, Allen/Vedantu phone hints, username-profile phones |
+| `profile_urls` | GitHub, Duolingo, TikTok, Steam, Pinterest profiles, Gravatar `urls` |
+| `avatars` | Gravatar, GitHub, Steam, TikTok, Pinterest, YouTube avatars |
 | `locations`, `bios` | Gravatar `currentLocation`/`aboutMe`, GitHub `bio`/`location`, TikTok bio |
-| `created_dates` | GitHub `created_at`, Proton PGP anahtar tarihi, holehe oluşturulma tarihi |
-| `linked_accounts` | Gravatar'a bağlı doğrulanmış hesaplar (domain + kullanıcı adı + URL) |
+| `created_dates` | GitHub `created_at`, Proton PGP key date, holehe creation date |
+| `linked_accounts` | Verified accounts linked to Gravatar (domain + username + URL) |
 | `details` | `entity_type: teacher`, `account_status: locked`, `followers: 111900`, `login_method: password`, `subscription_status: unsubscribed`… |
 
-Bu bilgiler:
-- terminalde `Discovered details` panelinde (grup başına ilk 6 değer + kaynak),
-- JSON raporunda `findings` nesnesi olarak (tam liste, kaynaklar dahil),
-- HTML raporda tıklanabilir/aranabilir rozetler halinde,
-- Markdown raporunda `## Discovered details` bölümünde,
-- CSV'de her satırın `extra_json` alanında
-yer alır. Gravatar bulunduğunda profil JSON'undaki bağlı hesaplar, telefonlar, bağlantılar ve fotoğraflar da çekilir.
+This information appears:
+- in the terminal `Discovered details` panel (all groups, with sources),
+- in JSON reports as the `findings` object (complete list, with sources),
+- in HTML reports as badges,
+- in Markdown reports under `## Discovered details`,
+- in CSV in each row's `extra_json` column.
+
+When Gravatar is found, linked accounts, phones, URLs and photos from the profile JSON are also fetched.
 
 ---
 
-## Kullanıcı adı pivotu — 3.588 ek platform
+## Username pivot — 3,588 additional platforms
 
-E-posta adresinin yerel kısmı (`ad.soyad+etiket@…` → `ad.soyad`, `adsoyad`), kanonik hali ve **e-posta taramasında keşfedilen kullanıcı adları** (ör. Gravatar/Duolingo/GitHub kullanıcı adları), `user-scanner` (2.274) ve MailAccess doğrulanmış username kataloğu (1.314 yeni platform) birleşiminden oluşan **3.588 platformluk** kataloğa karşı taranır. MailAccess girdileri domain bazında `user-scanner` ile çakışmayacak şekilde tekilleştirilir; `status_code`, `message`, `json` ve `response_url` algılama tipleri, WAF/challenge guard'ı ve genel sayfa (non-discriminating URL) reddi uygulanır. Bu, **dolaylı** bir sinyaldir: bir handle başkasına ait olabilir; bu yüzden:
+The e-mail local part (`first.last+tag@…` → `first.last`, `firstlast`), its canonical form and **usernames discovered during the e-mail scan** (e.g. Gravatar/Duolingo/GitHub usernames) are scanned across a **3,588-platform** catalogue combining `user-scanner` (2,274) and the MailAccess validated username catalogue (1,314 new platforms; 2,265 validated entries deduplicated by domain). MailAccess entries support `status_code`, `message`, `json` and `response_url` detectors with WAF/challenge guards and non-discriminating URL rejection.
 
-- e-posta sonuçlarından ayrı bölümde gösterilir (`Username-derived profiles`),
-- güven katsayısı 0.68'dir (`source: username`),
-- `--verify` / kontrol probu e-posta sonuçlarına uygulanır, username hit'leri doğrudan "kayıtlı e-posta" sayılmaz,
-- hit'lerden profil URL'si, görünen ad, avatar, bio, takipçi sayısı, hesap tarihi gibi bilgiler `findings` paneline eklenir.
+This is an **indirect** signal — a handle may belong to someone else — so:
+- it is shown in a separate section (`Username-derived profiles`),
+- confidence is 0.68 (`source: username`),
+- `--verify` / control probes apply to e-mail results; username hits are not treated as confirmed e-mail registrations,
+- hits enrich the `findings` panel with profile URL, display name, avatar, bio, follower count, account date, etc.
 
-Kullanım:
+Usage:
 
 ```bash
-# E-posta taramasından sonra otomatik pivot (yerel kısım + keşfedilen handle'lar, en fazla 3)
-passenger scan kullanici@example.com --usernames --only-used
+# Automatic pivot after the e-mail scan (local part + discovered handles, max 3)
+passenger scan user@example.com --usernames --only-used
 
-# Kategoriyle sınırlayarak hızlı pivot
-passenger scan kullanici@example.com --usernames --username-categories development,social
+# Fast pivot limited by category
+passenger scan user@example.com --usernames --username-categories development,social
 
-# Doğrudan kullanıcı adı taraması (3.588 site, ~2-3 dk, eşzamanlılık 40)
-passenger username kullaniciadi
-passenger username kullaniciadi --sites github,instagram,reddit,steam,telegram
-passenger username kullaniciadi --include-adult --categories social,community
+# Direct username scan (3,588 sites, ~2-3 min, concurrency 40)
+passenger username johndoe
+passenger username johndoe --sites github,instagram,reddit,steam,telegram
+passenger username johndoe --include-adult --categories social,community
 ```
 
-Yetişkin kategorisi (25 modül) varsayılan olarak hariçtir. Tam username taraması 3.588 siteyi kapsar ve ağ hızına göre 2–3 dakika sürebilir; `--sites`, `--skip` ve `--categories` ile süre kısaltılabilir. `passenger modules --kind username` tüm username platformlarını listeler.
+The adult category (25 modules) is excluded by default. A full username scan covers 3,588 sites and can take 2–3 minutes depending on network speed; use `--sites`, `--skip` and `--categories` to shorten it. `passenger modules --kind username` lists all username platforms.
 
 ---
 
-## Yeni site ekleme
+## Adding sites
 
-### 1) Kod yazmadan — deklaratif JSON
+### 1. Without code — declarative JSON
 
-`./sites.d/`, `~/.config/passenger/sites.d/` veya `--sites-dir DIR` altındaki `*.json` dosyaları otomatik yüklenir. Örnek (`examples/chess_declarative.json`):
+`*.json` files under `./sites.d/`, `~/.config/passenger/sites.d/`, or `--sites-dir DIR` are auto-loaded. Example (`examples/chess_declarative.json`):
 
 ```json
 {
@@ -386,7 +428,7 @@ Yetişkin kategorisi (25 modül) varsayılan olarak hariçtir. Tam username tara
   "domain": "chess.com",
   "category": "gaming",
   "method": "availability_api",
-  "description": "Chess.com e-posta müsaitlik uç noktası",
+  "description": "Chess.com e-mail availability endpoint",
   "base_confidence": 0.95,
   "request": {
     "method": "GET",
@@ -401,179 +443,133 @@ Yetişkin kategorisi (25 modül) varsayılan olarak hariçtir. Tam username tara
 }
 ```
 
-- Şablon değişkenleri: `{email}`, `{email_lower}`, `{email_url}`, `{local}`, `{domain}`, `{md5}`, `{sha256}` (URL, params, headers, json ve data içinde çalışır).
-- Koşul anahtarları: `status`, `json_path` + (`equals`, `not_equals`, `in`, `contains`, `regex`, `exists`, `truthy`), `body_contains`, `body_not_contains`, `body_regex`.
-- Bir kural seti, koşul sözlüklerinden oluşan bir liste (hepsi AND) veya liste listesi (herhangi biri OR) olabilir.
-- Eşleşmeyen yanıtlar otomatik olarak `unknown` döner; 429 / bot duvarı / 5xx yanıtları motor tarafından `unknown` yapılır.
+- Template variables: `{email}`, `{email_lower}`, `{email_url}`, `{local}`, `{domain}`, `{md5}`, `{sha256}` (work in URL, params, headers, json and data).
+- Condition keys: `status`, `json_path` + (`equals`, `not_equals`, `in`, `contains`, `regex`, `exists`, `truthy`), `body_contains`, `body_not_contains`, `body_regex`.
+- A rule set can be a list of condition dicts (all AND) or a list of lists (any OR).
+- Unmatched responses automatically return `unknown`; 429 / bot walls / 5xx responses are converted to `unknown` by the engine.
 
-Deneyin:
+Try it:
 
 ```bash
 passenger scan test@gmail.com --sites-dir examples --sites chess_example --only-used
 ```
 
-### 2) Python eklentisi
+### 2. Python plugin
 
-`--plugins PATH` ile bir dosya veya klasör yükleyin (`examples/plugin_example.py`):
+Load a file or directory with `--plugins PATH` (`examples/plugin_example.py`):
 
 ```python
 from passenger.registry import site
 
-@site("site_adi", "site.com", "social", "availability_api", "Açıklama", base_confidence=0.92)
-async def site_adi(ctx):
+@site("site_name", "site.com", "social", "availability_api", "Description", base_confidence=0.92)
+async def site_name(ctx):
     r = await ctx.client.get("https://site.com/api/email-available", params={"email": ctx.email})
     if (blocked := ctx.guard(r, what="Site")):
         return blocked
     data = ctx.json(r) or {}
     if data.get("taken") is True:
-        return ctx.registered("hesap var", confidence=0.92, evidence="site:taken=true")
+        return ctx.registered("account exists", confidence=0.92, evidence="site:taken=true")
     if data.get("taken") is False:
-        return ctx.not_registered("hesap yok", confidence=0.9, evidence="site:taken=false")
-    return ctx.unknown("beklenmeyen yanıt", reason="ambiguous")
+        return ctx.not_registered("no account", confidence=0.9, evidence="site:taken=false")
+    return ctx.unknown("unexpected response", reason="ambiguous")
 ```
 
 ---
 
-## CLI referansı (özet)
+## CLI reference
 
-| Seçenek | Açıklama |
+| Option | Description |
 |---|---|
-| `--only-used` | Yalnızca kayıtlı sonuçları göster |
-| `--show-unknown` | Engellenen/belirsiz probları sebep ve detaylarıyla listele |
-| `--all` | Negatifleri de listele |
-| `--min-confidence N` | Bu güvenin altındaki pozitifleri gizle |
-| `--verify / --no-verify` | Pozitif doğrulama (varsayılan açık) |
-| `--verify-negatives` | Negatifleri de doğrula |
-| `--control` | Wildcard kontrol probunu negatiflere de uygula |
-| `--control-positives / --no-control-positives` | Pozitiflerde otomatik wildcard kontrolü (varsayılan açık) |
-| `--paranoid`, `--deep` | Doğrulama + negatif doğrulama + tüm kontrol probları + 2 tekrar |
-| `--usernames` | E-posta taramasından sonra kullanıcı adı pivotu çalıştır |
-| `--username-categories`, `--username-concurrency` | Pivot kategorileri / iş parçacığı sayısı (varsayılan 40) |
-| `passenger username HANDLE ...` | 3.588 sitelik username taraması (`--sites`, `--skip`, `--categories`, `--include-adult`, `-o`, `--json`) |
-| `passenger modules --kind email\|username\|all` | E-posta veya username platform kataloğunu listele |
-| `--only-used` | Yalnızca kayıtlı sonuçları göster (standart çıktı tüm sonuçları gösterir) |
-| `--no-show-unknown`, `--no-all` | Standart çıktıda bilinmeyen / negatif bölümlerini gizle |
-| `--include-intrusive` | Kapılı intrusive kontrolleri aç (ör. Flickr parola sıfırlama) |
-| `--aliases` | Gmail nokta/+etiket ve plus-alias kanonik varyantlarını da tara |
-| `--source all\|native\|declarative\|mailaccess\|plugin\|userscanner\|holehe` | Modül kaynakları |
-| `--no-mailaccess`, `--no-userscanner`, `--no-holehe` | İlgili paketi yükleme |
-| `--sites`, `--skip`, `--categories`, `--exclude-categories` | Site/kategori filtreleri |
-| `--include-adult` | Yetişkin siteleri dahil et (varsayılan hariç) |
-| `--sites-dir DIR`, `--plugins PATH` | Deklaratif/eklenti dizinleri (tekrarlanabilir) |
-| `--concurrency`, `--per-host`, `--host-delay`, `--timeout`, `--retries` | Ağ politikası |
-| `--proxy`, `--user-agent`, `--no-http2`, `--insecure` | Ağ/proxy ayarları |
-| `--cache / --no-cache`, `--cache-ttl`, `--refresh`, `--clear-cache` | Önbellek |
-| `--no-mx-check`, `--force` | MX ön kontrolünü atla / uyarıya rağmen devam et |
-| `--breaches`, `--hibp-key` | HIBP ihlal sorgusu (`HIBP_API_KEY` ortam değişkeni) |
-| `-o FILE`, `--format json\|csv\|md\|html`, `--json`, `--html FILE`, `--csv FILE`, `--md FILE` | Rapor çıktıları |
-| `--fail-on-registered` | Kayıtlı hesap bulunursa çıkış kodu 2 |
-| `--no-color`, `--quiet`, `--no-progress` | Görünüm |
+| `--only-used` | Show only registered results (default report already shows all sections) |
+| `--show-unknown` / `--no-show-unknown` | Show/hide unknown/error probes with reasons (default: on) |
+| `--all` / `--no-all` | Show/hide negative results (default: on) |
+| `--min-confidence N` | Hide registered results below this confidence |
+| `--verify` / `--no-verify` | Positive verification (default: on) |
+| `--verify-negatives` | Also verify negatives |
+| `--control` | Apply wildcard control probes to negatives too |
+| `--control-positives` / `--no-control-positives` | Automatic wildcard control for positives (default: on) |
+| `--paranoid`, `--deep` | Verification + negative verification + all control probes + 2 retries |
+| `--aliases` | Also scan canonical Gmail dot/+tag and plus-alias variants |
+| `--include-intrusive` | Enable intrusive checks (e.g. Flickr password reset) |
+| `--source all\|native\|declarative\|mailaccess\|plugin\|userscanner\|holehe` | Module sources |
+| `--no-mailaccess`, `--no-userscanner`, `--no-holehe` | Disable the corresponding pack |
+| `--sites`, `--skip`, `--categories`, `--exclude-categories` | Site/category filters |
+| `--include-adult` | Include adult sites (excluded by default) |
+| `--sites-dir DIR`, `--plugins PATH` | Declarative/plugin directories (repeatable) |
+| `--concurrency`, `--per-host`, `--host-delay`, `--timeout`, `--retries` | Network policy |
+| `--proxy`, `--user-agent`, `--no-http2`, `--insecure` | Network/proxy settings |
+| `--cache` / `--no-cache`, `--cache-ttl`, `--refresh`, `--clear-cache` | Cache |
+| `--no-mx-check`, `--force` | Skip MX preflight / continue despite warnings |
+| `--breaches`, `--hibp-key` | HIBP breach query (`HIBP_API_KEY` env var) |
+| `-o FILE`, `--format json\|csv\|md\|html`, `--json`, `--html FILE`, `--csv FILE`, `--md FILE` | Report outputs |
+| `--fail-on-registered` | Exit code 2 if any account is confirmed |
+| `--no-color`, `--quiet`, `--no-progress` | Display |
+| `passenger username HANDLE ...` | 3,588-site username scan (`--sites`, `--skip`, `--categories`, `--include-adult`, `-o`, `--json`) |
+| `passenger modules --kind email\|username\|all` | List e-mail or username platform catalogues |
+| `passenger modules --no-progress` etc. | Module listing options |
 
-**Çıkış kodları:** `0` başarılı · `1` hata/geçersiz hedef · `2` `--fail-on-registered` eşleşti · `130` kesinti.
-**Çoklu e-posta:** `passenger scan a@x.com b@y.com -o rapor.json` → `rapor_a.json`, `rapor_b.json`. `--json` ile birden fazla rapor JSON dizisi olarak basılır.
+**Exit codes:** `0` success · `1` error/invalid target · `2` `--fail-on-registered` matched · `130` interrupted.
+**Multiple e-mails:** `passenger scan a@x.com b@y.com -o report.json` → `report_a.json`, `report_b.json`. With `--json`, multiple reports are printed as a JSON array.
 
 ---
 
-## Mimari
+## Architecture
 
 ```text
 passenger/
-├── cli.py                 # argparse tabanlı komut satırı, ilerleme çubuğu, filtreler
-├── engine.py              # asyncio tarama motoru: semaphore, retry, doğrulama, kontrol probu
-├── http.py                # nazik transport: host başına semaphore + gecikme/jitter, HTTP/2, proxy
-├── impersonate.py         # opsiyonel curl_cffi tarayıcı taklidi (oturum + proxy)
-├── registry.py            # @site / @verifier kaydı, modül keşfi, fallback zinciri (compose_fallback_entry)
+├── cli.py                 # argparse CLI, progress bar, filters
+├── engine.py              # asyncio scan engine: semaphore, retry, verification, control probe
+├── http.py                # polite transport: per-host semaphore + delay/jitter, HTTP/2, proxy
+├── impersonate.py         # optional curl_cffi browser impersonation (session + proxy)
+├── registry.py            # @site / @verifier registry, module discovery, fallback chain
 ├── context.py             # CheckContext: registered/not_registered/unknown, guard(), json()
 ├── models.py              # Status, Outcome, SiteSpec, CheckResult, ScanReport
-├── preflight.py           # e-posta doğrulama, MX, sağlayıcı, disposable, rol, alias
-├── intel.py               # Gravatar profili + HIBP ihlal sorgusu
-├── cache.py               # SQLite önbelleği (hash'lenmiş anahtarlar; geçici sonuçlar yazılmaz)
-├── declarative.py         # JSON site tanımları ve kural motoru
-├── bridge_userscanner.py  # user-scanner e-posta köprüsü + kara liste
-├── bridge_mailaccess.py   # MailAccess deklaratif e-posta spesifikasyon motoru (230 kontrol, çok dilli login oracle)
-├── bridge_usernames.py    # username kataloğu (user-scanner + MailAccess) + pivot motoru
-├── bridge_mailaccess_usernames.py  # MailAccess doğrulanmış username kullanıcı adı probları
-├── bridge_holehe.py       # holehe legacy köprüsü + kara liste
-├── findings.py            # kayıtlı hesaplardan yapılandırılmış kimlik bilgisi çıkarımı
-├── analysis.py            # korelasyon, açıklanabilir maruziyet skoru, öneriler
-├── output.py              # Rich terminal çıktısı, JSON/CSV/MD/HTML dışa aktarma
-├── modules/               # 39 native site modülü (15 kategori dosyasında)
-└── data/                  # disposable alan adları + MailAccess e-posta & username spesifikasyonları
+├── preflight.py           # e-mail validation, MX, DNS/RDAP, provider, disposable, role, alias
+├── intel.py               # Gravatar profile + HIBP breach query
+├── cache.py               # SQLite cache (hashed keys; transient results not cached)
+├── declarative.py         # JSON site definitions and rule engine
+├── bridge_userscanner.py  # user-scanner e-mail bridge + blocklist
+├── bridge_mailaccess.py   # MailAccess declarative e-mail spec engine (229 checks, multilingual login oracle)
+├── bridge_usernames.py    # username catalogue (user-scanner + MailAccess) + pivot engine
+├── bridge_mailaccess_usernames.py  # MailAccess validated username probes
+├── bridge_holehe.py       # holehe legacy bridge + blocklist
+├── findings.py            # structured identity extraction from confirmed accounts
+├── analysis.py            # correlations, explainable exposure score, recommendations
+├── output.py              # Rich terminal output, JSON/CSV/MD/HTML exports
+├── modules/               # 40 native site modules (15 category files)
+└── data/                  # disposable domains + MailAccess e-mail & username specs
 ```
 
-### Testler
+### Tests
 
 ```bash
 cd ~/Passenger
-.venv/bin/python -m pytest -q     # 74 test
+.venv/bin/python -m pytest -q     # 74 tests
 ```
 
-Testler ağa çıkmaz; `httpx.MockTransport` ve sahte modüllerle doğruluk mantığını, doğrulama/kontrol problarını, köprüleri, ayrıştırıcıları ve çıktıyı doğrular.
+Tests run without network access; `httpx.MockTransport` and fake modules verify the accuracy logic, verification/control probes, bridges, parsers, assessment and outputs. GitHub Actions runs the same test suite on Python 3.11, 3.12 and 3.13.
 
 ---
 
-## Sık “eksik” görünen platformlar ve durumları
+## Limitations and transparency
 
-Bir e-posta taramasında bazı büyük platformların görünmemesi veya `unknown` dönmesi, modülün hiç olmamasından değil çoğunlukla platformun kendi korumasından kaynaklanır:
+- **Bot walls and rate limits:** Some sites block data-centre IPs. The result becomes `unknown`; this is accuracy protection, not a failure. Home network, lower `--concurrency` or `--proxy` improves success.
+- **Endpoint changes:** Sites can change flows. Passenger never counts an unrecognised response as negative; it returns `unsupported` / `ambiguous` / `module_error`. Modules need periodic maintenance.
+- **Community packs:** `user-scanner`, `holehe` and MailAccess specs remain under their own licences; Passenger presents them with conservative confidence and verification/control probes. For highest assurance use `--source native --paranoid`.
+- **Account creation is never intended:** Modules never try to create real accounts; registration-endpoint modules send deliberately invalid/blank credentials.
+- **Assessment score:** An explainable heuristic for prioritisation, not a definitive legal/security risk verdict. Factors and points are listed explicitly in reports.
+- **RDAP/DNS:** Some TLDs have no RDAP service or incomplete DNS records; corresponding fields remain empty and the score is unaffected.
+- **Username pivots:** Username matches do not prove e-mail registration; they are reported separately with lower confidence. A full username scan covers 3,588 sites and may take 2–3 minutes; use category/site filters to speed it up.
+- **Cache behaviour:** Rate limits, bot walls, timeouts, network errors and control failures are not cached; they are retried on the next scan. Definitive results (`registered` / `not_registered` / verified `unknown`) are served from cache for the TTL.
+- **Legal/ethical use:** Scan only addresses you are authorised to investigate. While usage is legally permitted, please respect privacy and terms of service.
 
-| Platform | Durum | Açıklama |
-|---|---|---|
-| **GitHub** | Modül var (`native`) | Public profil e-postası birebir eşleşirse kayıt döner. E-posta gizliyse `/signup` e-posta doğrulama uç noktası gerekir; bu uç nokta veri merkezi IP'lerine DataDome 403 gösterir. Ev ağı/proxy ile çalışır; bu ortamda `unknown / blocked` doğru sonuçtur. |
-| **Flickr** | Modül var (`native`, kapılı) | Eski `user-scanner` Flickr modülü Cognito SignUp yanıtına bakıyordu ve artık **her adrese “müsait”** diyordu (yanlış negatif). Kaldırıldı. Yerine Cognito `ForgotPassword` tabanlı gerçek oracle eklendi: varsa hesap kodu gönderir, yoksa `UserNotFoundException` döner. E-posta gönderdiği için `--include-intrusive` arkasında kapılıdır (`passenger scan ADRES --sites flickr --include-intrusive`). |
-| **LinkedIn** | Desteklenmiyor | Otomatik password-reset istekleri 999 anti-bot sayfası döndürüyor; ayrıca güncel reset akışı hesap varlığını her durumda aynı mesajla gizleyebiliyor. Güvenilir, non-intrusive bir e-posta varlık API'si yok; yanlış sonuç üretmemek için eklenmedi. |
-| **TryHackMe** | Desteklenmiyor | Kayıt uç noktası (`/api/v2/auth/signup`) reCAPTCHA zorunlu kılıyor; e-posta varlığını sorgulayan ayrı bir public API yok. Kullanıcı adı biliniyorsa `passenger username <handle>` ile profil taranabilir. |
-| **Amazon / Notion / Snapchat** | Modül var | Veri merkezi IP'sinde bot duvarı/akış değişikliği nedeniyle `unknown` döner. Fallback zinciri artık `holehe` gibi düşük güvenli bir yedeğin negatifini birincil `blocked` sonucunun üzerine yazmaz; bu yüzden Amazon bu ortamda dürüstçe `unknown` kalır. |
-| **Reddit, Twitch, TikTok, Apple, PayPal** | Desteklenmiyor | Bu platformların herkese açık, captcha'sız ve yan etkisiz bir e-posta varlık sorgusu yok; güvenilir olmayan uç noktalar eklenmedi. |
+## Credits
 
-`--include-intrusive` yalnızca açıkça parola sıfırlama e-postası gönderebilecek kontrolleri etkinleştirir (şu an Flickr). Varsayılan taramada bu tür modüller devre dışıdır ve sonuç `unknown` olarak gerekçesiyle görünür.
+- [user-scanner](https://github.com/kaifcodec/user-scanner) — MIT-licensed, 210+ active e-mail and 2,200+ username modules and browser-impersonation approach.
+- [holehe](https://github.com/megadose/holehe) — optional legacy module pack.
+- [MailAccess](https://github.com/KatrielMoses/MailAccess) (MIT) — 229 declarative e-mail existence checks (forums, Steam, edX, Femometer, My Period Tracker, etc.), validated username catalogue and multilingual login-oracle approach.
+- [curl_cffi](https://github.com/lexiforest/curl_cffi) — browser TLS fingerprint impersonation.
+- [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) — CC0 disposable domain list.
+- Open-source OSINT community (blackbird, OSINTsweep and others) — inspiration for some public endpoint techniques; Passenger code and accuracy engine belong to this project.
 
----
-
-## Neden “unknown” sonuçlar var?
-
-Passenger doğruluk-öncelikli çalışır: bir site **kesin** "kayıtlı" veya "kayıtlı değil" sinyali vermiyorsa sonuç `unknown` olur; asla tahminle negatife çevrilmez. Var olmayan bir test adresiyle 419 platformluk güncel taramanın dağılımı:
-
-| Durum | Önce (v1.4) | Son tam tarama (v1.5+) |
-|---|---:|---:|
-| `not_registered` | 206 | **256** |
-| `unknown` | 208 | **161** |
-| `error` | 5 | **2** |
-| Yanlış pozitif (test adresinde) | 0 | **0** |
-
-`unknown` nedenlerinin dağılımı (`--show-unknown`, Markdown ve JSON `unknown_reasons` alanında görünür):
-
-- **`blocked` (55):** Cloudflare/DataDome/Imperva WAF'ları veri merkezi IP'sini 403 ile engelliyor.
-- **`rate_limited` (29):** Site veya modül 429/rate-limit döndürüyor (ör. Pinterest, Chess, HubSpot, bazı forumlar).
-- **`ambiguous` (27):** Site yanıt verdi ama hiçbir kesin işarete uymuyor (yeni captcha türü, farklı HTML, boş gövde).
-- **`module_error` (25):** Topluluk modülünün beklediği alan/CSRF bulunamadı (Turnstile, GraphQL hatası, değişmiş HTML).
-- **`unsupported` (15):** Prefetch token'ı çıkarılamadı veya akış tamamen değişmiş (ölü vBulletin forumları, Snapchat).
-- **`network_error` (11):** Bu ağda DNS hatası, SSL sertifika müdahalesi veya zaman aşımı.
-
-**v1.5'te unknown'u azaltmak için yapılanlar:** XenForo'nun JSON sarmalı hata mesajlarını çözme + 18 dilde login oracle'ı, boş `_xfToken` desteği, POST koruyan redirect takibi, HTTP 200 challenge tespiti, yalnızca durum koduna dayanan kuralların JSON gövde şartına bağlanması ve paketler arası fallback zinciri (test adresinde 14 sonuç, probe'da da 14 sonuç birincil modül yerine yedekten çözüldü). MailAccess paketinde unknown 94 → ~82-90 aralığına, not_registered 43 → ~98'e yükseldi; test adresinde MailAccess kayıtları 17 → 45'e çıktı (tamamı doğrulama/kontrol probundan geçti).
-
-**Kalan unknown'lar neden düşmüyor?** Çünkü (1) tarama veri merkezi IP'sinden yapılıyor; birçok site bu IP'leri bot olarak engelliyor, (2) bazı eski topluluk modülleri/forumlar ölü veya bot korumalı, (3) site gerçekten belirsiz/boş yanıt veriyor. Ev ağı/residential proxy (`--proxy`), yerel SSL müdahalesi için `--insecure` ve düşük `--concurrency` ile `blocked`/`network_error` oranı ciddi biçimde düşer.
-
----
-
-## Sınırlamalar ve şeffaflık---
-
-## Sınırlamalar ve şeffaflık
-
-- **Bot duvarları ve rate limitler:** Bazı siteler veri merkezi IP'lerini engeller. Sonuç `unknown` olur; bu bir hata değil, doğruluk korumasıdır. Ev ağı, daha düşük `--concurrency` veya `--proxy` başarıyı artırabilir.
-- **Uç nokta değişiklikleri:** Siteler akışlarını değiştirebilir. Passenger tanımadığı yanıtı negatif saymaz; `unsupported`/`ambiguous`/`module_error` döner. Modüller güncel tutulmalıdır.
-- **Topluluk paketleri:** `user-scanner`, `holehe` ve MailAccess spesifikasyonları kendi lisanslarına tabidir; Passenger bunları düşük güven etiketiyle ve doğrulama/kontrol problarıyla sunar. En yüksek güven için `--source native --paranoid` kullanın.
-- **Assessment skoru:** Sezgisel ve açıklanabilir bir önceliklendirme puanıdır; hukuki/güvenlik açısından kesin bir risk hükmü değildir. Faktörler ve puanları raporda açıkça listelenir.
-- **RDAP/DNS:** Bazı TLD'lerde RDAP servisi bulunmayabilir veya DNS kayıtları eksik olabilir; bu durumda ilgili alanlar boş kalır ve skor etkilenmez.
-- **Username pivotları:** Kullanıcı adı eşleşmeleri e-posta kaydını kanıtlamaz; ayrı ve düşük güvenli bölümde raporlanır. Tam username taraması 3.588 siteyi kapsadığı için 2–3 dakika sürebilir; kategori/site filtreleriyle hızlandırılabilir.
-- **Hesap oluşturma yasağı:** Modüller asla gerçek hesap oluşturmayı hedeflemez; kayıt uç noktası kullanan modüller bilerek geçersiz/boş kimlik bilgileri gönderir.
-- **Önbellek davranışı:** Rate limit, bot duvarı, zaman aşımı, ağ hatası ve kontrol probu gibi geçici sonuçlar önbelleğe yazılmaz; sonraki taramada yeniden denenir. Kesin sonuçlar (`registered` / `not_registered` / doğrulanmış `unknown`) TTL boyunca önbellekten gelir.
-- **Hukuki/etik kullanım:** Yalnızca yetkili olduğunuz adresleri tarayın. Bu araç bir kişiyi hedef almadan, hesap güvenliği/OSINT araştırması ve kendi dijital ayak izinizi denetlemek için geliştirilmiştir.
-
-## Teşekkür
-
-- [user-scanner](https://github.com/kaifcodec/user-scanner) — MIT lisanslı, 210+ aktif e-posta modülü ve tarayıcı taklidi yaklaşımı.
-- [holehe](https://github.com/megadose/holehe) — opsiyonel legacy modül paketi.
-- [MailAccess](https://github.com/KatrielMoses/MailAccess) (MIT) — 230 deklaratif e-posta varlık kontrolü (forumlar, Steam, edX, Femometer, My Period Tracker vb.) ve çok dilli login-oracle yaklaşımı.
-- [curl_cffi](https://github.com/lexiforest/curl_cffi) — tarayıcı TLS parmak izi taklidi.
-- [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) — geçici alan adı listesi.
-- Açık kaynak OSINT topluluğu (blackbird, OSINTsweep ve diğerleri) — bazı genel uç nokta teknikleri için ilham; Passenger kodu ve doğruluk motoru bu projeye aittir.
+See `THIRD_PARTY_NOTICES.md` for licence texts and bundled data attribution.
