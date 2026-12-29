@@ -190,3 +190,15 @@ def test_cli_version_modules_and_validation(capsys):
 
     assert main(["cache", "path"]) == 0
     assert "cache.sqlite3" in capsys.readouterr().out
+
+
+def test_cli_bare_and_help_show_banner(capsys):
+    assert main([]) == 0
+    out = capsys.readouterr().out
+    assert "@kadirkayacan" in out
+    assert "usage: passenger" in out
+    assert main(["--help"]) == 0
+    out = capsys.readouterr().out
+    assert "Passenger v" in out
+    assert "@kadirkayacan" in out
+    assert "usage: passenger" in out

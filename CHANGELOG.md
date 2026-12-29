@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.3
+
+- Added a responsive startup banner (ASCII logo on standard/wide terminals,
+  compact panel on narrow terminals) with version, tagline and developer credit.
+- `passenger` with no arguments and `passenger --help` now display the banner
+  before help; scan/modules/intel/username headers show the same banner.
+- Banner fits terminal widths from 20 to 200 columns (content capped at 112);
+  84 automated tests.
+
 ## 1.8.2
 
 - Responsive terminal output across narrow, standard and ultra-wide terminals:

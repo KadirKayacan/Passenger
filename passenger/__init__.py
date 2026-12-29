@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "1.8.2"
+__version__ = "1.8.3"
 __author__ = "Kadir Kayacan (@kadirkayacan)"
 __developer__ = "@kadirkayacan"
 __url__ = "https://github.com/KadirKayacan/Passenger"

@@ -129,9 +129,18 @@ passenger cache clear
 
 ### Sample output
 
+A responsive startup banner is shown on launch and on `passenger` / `passenger --help`:
+
 ```text
-Passenger v1.8.2  ·  e-mail account footprint scanner
-by @kadirkayacan  ·  github.com/KadirKayacan/Passenger
+╭──────────────────────────────────────────────────────────────╮
+│              ____   _    ____ ____  _____ _   _  ____ ...   │
+│             |  _ \ / \  / ___/ ___|| ____| \ | |/ ___| ...  │
+│             ... ASCII Passenger logo ...                     │
+│                                                              │
+│         precision-first e-mail footprint scanner             │
+│          Passenger v1.8.3  ·  by @kadirkayacan               │
+│            github.com/KadirKayacan/Passenger                 │
+╰──────────────────────────────────────────────────────────────╯
 
 Target  example@example.com
         420 sites checked in 31.7s · verification on · control probes on
@@ -183,7 +192,7 @@ Target  example@example.com
 
 ───────────────────────────────────────────────────────────────────────
 Summary  ✓ registered 29  ·  ✗ not registered 166  ·  ? unknown 114
-Passenger v1.8.2  ·  by @kadirkayacan
+Passenger v1.8.3  ·  by @kadirkayacan
 ```
 
 ---
@@ -201,7 +210,7 @@ A standard `passenger scan` run shows every result group:
 
 The terminal header and footer credit the developer, **@kadirkayacan**.
 
-The terminal layout is responsive: narrow terminals switch tables to compact two-line blocks, long metadata/summary lines wrap with hanging indentation, wide terminals are capped at a readable 112-column content width, and all content stays within the terminal width.
+The terminal layout is responsive: narrow terminals switch tables to compact two-line blocks, long metadata/summary lines wrap with hanging indentation, wide terminals are capped at a readable 112-column content width, and all content stays within the terminal width. The startup banner adapts from the ASCII logo to a compact panel on narrow terminals; running `passenger` with no arguments or `passenger --help` also shows it.
 
 Use `--only-used` for a short summary, and `--no-show-unknown` / `--no-all` to hide sections. JSON, CSV, Markdown and HTML reports always contain all results.
 

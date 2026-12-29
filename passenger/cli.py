@@ -809,11 +809,20 @@ def _run_cache(args: argparse.Namespace, console: Console, err_console: Console)
     return 0
 
 
+def _print_banner_and_help(parser: argparse.ArgumentParser) -> int:
+    console = Console(highlight=False)
+    output.print_banner(console)
+    console.print()
+    parser.print_help()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     if not raw:
-        _build_parser().print_help()
-        return 0
+        return _print_banner_and_help(_build_parser())
+    if raw == ["-h"] or raw == ["--help"]:
+        return _print_banner_and_help(_build_parser())
     if raw[0] not in COMMANDS and raw[0] not in ("-h", "--help", "--version") and (
         "@" in raw[0] or raw[0].startswith("-")
     ):

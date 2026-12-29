@@ -162,3 +162,26 @@ def test_print_modules_responsive_widths():
         text = buffer.getvalue()
         assert "github" in text and "2 modules" in text
         assert max(len(line) for line in text.splitlines()) <= min(width, output.MAX_CONTENT_WIDTH)
+
+
+def test_banner_is_responsive_and_contains_credit():
+    for width in (20, 30, 40, 58, 60, 80, 120, 200):
+        buffer = io.StringIO()
+        console = Console(file=buffer, no_color=True, width=width, force_terminal=False)
+        output.print_banner(console)
+        text = buffer.getvalue()
+        lines = text.splitlines()
+        limit = min(width, output.MAX_CONTENT_WIDTH)
+        assert lines and max(len(line) for line in lines) <= limit, width
+        assert "Passenger" in text
+        assert "@kadirkayacan" in text
+        if width >= 40:
+            assert "github.com/KadirKayacan/Passenger" in text
+        elif width >= 28:
+            assert "github.com" in text
+    wide = io.StringIO()
+    output.print_banner(Console(file=wide, no_color=True, width=100, force_terminal=False))
+    assert "____" in wide.getvalue()
+    compact = io.StringIO()
+    output.print_banner(Console(file=compact, no_color=True, width=40, force_terminal=False))
+    assert "P A S S E N G E R" in compact.getvalue()

@@ -150,34 +150,57 @@ def _wrap_styled(console: Console, tokens: list[Text], *, width: int,
     flush()
 
 
-def print_header(console: Console) -> None:
+_BANNER_ART = [
+    "  ____   _    ____ ____  _____ _   _  ____ _____ ____",
+    " |  _ \\ / \\  / ___/ ___|| ____| \\ | |/ ___| ____|  _ \\",
+    " | |_) / _ \\ \\___ \\___ \\|  _| |  \\| | |  _|  _| |_) |",
+    " |  __/ ___ \\ ___) |__) | |___| |\\  | |_| | |___|  _ <",
+    " |_| /_/   \\_\\____/____/|_____|_| \\_|\\____|_____|_| \\_\\",
+]
+
+
+def print_banner(console: Console) -> None:
+    """Responsive startup banner (ASCII logo on wide terminals, compact on narrow)."""
     width = _content_width(console)
-    if width >= 52:
-        title = Text()
-        title.append("Passenger", style="bold bright_cyan")
-        title.append(f" v{__version__}", style="dim")
-        title.append("  ·  ", style="bright_black")
-        title.append("e-mail account footprint scanner", style="dim")
-        _print(console, title, width=width)
+    body = Text(justify="center")
+    if width >= 59:
+        body.append("\n".join(_BANNER_ART), style="bold bright_cyan")
+        body.append("\n\n")
+        body.append("precision-first e-mail footprint scanner\n", style="dim")
+        body.append(f"Passenger v{__version__}  ·  by ", style="dim")
+        body.append(__developer__, style="bold magenta")
+        body.append("\n")
+        body.append(__url__.removeprefix("https://"), style="dim cyan")
     else:
-        title = Text()
-        title.append("Passenger", style="bold bright_cyan")
-        title.append(f" v{__version__}", style="dim")
-        _print(console, title, width=width)
-        _print(console, Text("e-mail account footprint scanner", style="dim"), width=width)
-    if width >= 46:
-        credit = Text()
-        credit.append("by ", style="dim")
-        credit.append(__developer__, style="bold magenta")
-        credit.append("  ·  ", style="bright_black")
-        credit.append(__url__.removeprefix("https://"), style="dim cyan")
-        _print(console, credit, width=width, overflow="fold")
-    else:
-        credit = Text()
-        credit.append("by ", style="dim")
-        credit.append(__developer__, style="bold magenta")
-        _print(console, credit, width=width)
-        _print(console, Text(__url__.removeprefix("https://"), style="dim cyan"), width=width, overflow="fold")
+        body.append("P A S S E N G E R" if width >= 32 else "Passenger", style="bold bright_cyan")
+        body.append("\n")
+        body.append(("e-mail account footprint scanner" if width >= 32 else "e-mail OSINT scanner") + "\n", style="dim")
+        if width >= 38:
+            body.append(f"Passenger v{__version__}  ·  by ", style="dim")
+            body.append(__developer__, style="bold magenta")
+        else:
+            body.append(f"Passenger v{__version__}\n", style="dim")
+            body.append("by ", style="dim")
+            body.append(__developer__, style="bold magenta")
+        link = __url__.removeprefix("https://")
+        if width >= 38:
+            body.append("\n")
+            body.append(link, style="dim cyan")
+        elif width >= 28:
+            body.append("\n")
+            body.append(link.rsplit("/", 1)[0], style="dim cyan")
+    panel = Panel(
+        body,
+        box=box.ROUNDED,
+        border_style="bright_cyan",
+        padding=(0, 1),
+        width=width,
+    )
+    _print(console, panel, width=width)
+
+
+def print_header(console: Console) -> None:
+    print_banner(console)
 
 
 def print_scan_header(console: Console, report: ScanReport) -> None:
