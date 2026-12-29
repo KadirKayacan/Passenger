@@ -130,7 +130,7 @@ passenger cache clear
 ### Sample output
 
 ```text
-Passenger v1.8.1  ·  e-mail account footprint scanner
+Passenger v1.8.2  ·  e-mail account footprint scanner
 by @kadirkayacan  ·  github.com/KadirKayacan/Passenger
 
 Target  example@example.com
@@ -183,7 +183,7 @@ Target  example@example.com
 
 ───────────────────────────────────────────────────────────────────────
 Summary  ✓ registered 29  ·  ✗ not registered 166  ·  ? unknown 114
-Passenger v1.8.1  ·  by @kadirkayacan
+Passenger v1.8.2  ·  by @kadirkayacan
 ```
 
 ---
@@ -200,6 +200,8 @@ A standard `passenger scan` run shows every result group:
 - **Not registered:** compact category-grouped list of negative sites.
 
 The terminal header and footer credit the developer, **@kadirkayacan**.
+
+The terminal layout is responsive: narrow terminals switch tables to compact two-line blocks, long metadata/summary lines wrap with hanging indentation, wide terminals are capped at a readable 112-column content width, and all content stays within the terminal width.
 
 Use `--only-used` for a short summary, and `--no-show-unknown` / `--no-all` to hide sections. JSON, CSV, Markdown and HTML reports always contain all results.
 

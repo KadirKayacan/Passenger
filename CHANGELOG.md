@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.2
+
+- Responsive terminal output across narrow, standard and ultra-wide terminals:
+  tables switch to compact blocks on narrow widths, metadata/summary/section
+  notes wrap with hanging indentation, long values fold instead of overflowing,
+  and report/panel/table content width is capped at 112 columns on wide screens.
+- Added responsive layout tests for widths 40–200 columns (82 tests total).
+
 ## 1.8.1
 
 - Redesigned the terminal scan report: simpler tables, compact category-grouped

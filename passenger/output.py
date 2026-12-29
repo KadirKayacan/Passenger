@@ -5,12 +5,14 @@ from __future__ import annotations
 import csv
 import html
 import json
+import textwrap
 from pathlib import Path
 from typing import Any, Iterable
 
 from rich import box
 from rich.console import Console
 from rich.markup import escape as rich_escape
+from rich.padding import Padding
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -28,6 +30,8 @@ STATUS_ICON = {
 
 _PANEL_BORDER = "bright_black"
 _ACCENT = "bold cyan"
+MAX_CONTENT_WIDTH = 112
+NARROW_WIDTH = 78
 
 REASON_LABELS = {
     "rate_limited": "rate limited",
@@ -67,27 +71,128 @@ def detail_text(result: CheckResult) -> str:
     return " — ".join(parts) if parts else "-"
 
 
+def _content_width(console: Console) -> int:
+    """Terminal width clamped to a readable range (consistent on very wide screens)."""
+    raw = getattr(console, "width", None)
+    try:
+        width = int(raw) if raw else 80
+    except (TypeError, ValueError):
+        width = 80
+    return max(20, min(width, MAX_CONTENT_WIDTH))
+
+
+def _print(console: Console, renderable: Any = "", *, width: int | None = None, **kwargs: Any) -> None:
+    target = width or _content_width(console)
+    console.print(renderable, width=target, **kwargs)
+
+
+def _indent(text: Text, spaces: int = 2) -> Padding:
+    return Padding(text, (0, 0, 0, spaces), expand=False)
+
+
+def _wrap_meta(items: list[str], width: int, indent: str = "        ") -> list[str]:
+    """Packs metadata chips into lines with a hanging indent for narrow widths."""
+    if not items:
+        return []
+    if len(indent) >= width - 8:
+        indent = "  "
+    lines: list[str] = []
+    current = indent
+    sep = " · "
+    for item in items:
+        chunks: list[str] = []
+        if len(indent) + len(item) > width:
+            chunks = textwrap.wrap(item, width=max(8, width - len(indent)),
+                                    break_long_words=True, break_on_hyphens=False) or [item]
+        else:
+            chunks = [item]
+        for chunk in chunks:
+            if current.strip() == "":
+                current = indent + chunk
+            elif len(current) + len(sep) + len(chunk) <= width:
+                current = current + sep + chunk
+            else:
+                lines.append(current)
+                current = indent + chunk
+    if current.strip():
+        lines.append(current)
+    return lines
+
+
+def _wrap_styled(console: Console, tokens: list[Text], *, width: int,
+                 prefix: Text | None = None, sep: str = "  ·  ") -> None:
+    """Prints styled chips wrapped to width with a hanging indent."""
+    prefix = prefix or Text("")
+    indent = " " * len(prefix.plain)
+    line = Text()
+    line.append_text(prefix)
+    line_len = len(prefix.plain)
+    first = True
+
+    def flush() -> None:
+        _print(console, line, width=width)
+
+    for token in tokens:
+        token_len = len(token.plain)
+        sep_len = len(sep) if not first else 0
+        if not first and line_len + sep_len + token_len > width:
+            flush()
+            line = Text(indent)
+            line_len = len(indent)
+            first = True
+            sep_len = 0
+        if not first:
+            line.append(sep, style="bright_black")
+            line_len += len(sep)
+        line.append_text(token)
+        line_len += token_len
+        first = False
+    flush()
+
+
 def print_header(console: Console) -> None:
-    title = Text()
-    title.append("Passenger", style="bold bright_cyan")
-    title.append(f" v{__version__}", style="dim")
-    title.append("  ·  ", style="bright_black")
-    title.append("e-mail account footprint scanner", style="dim")
-    console.print(title)
-    credit = Text()
-    credit.append("by ", style="dim")
-    credit.append(__developer__, style="bold magenta")
-    credit.append("  ·  ", style="bright_black")
-    credit.append(__url__.removeprefix("https://"), style="dim cyan")
-    console.print(credit)
+    width = _content_width(console)
+    if width >= 52:
+        title = Text()
+        title.append("Passenger", style="bold bright_cyan")
+        title.append(f" v{__version__}", style="dim")
+        title.append("  ·  ", style="bright_black")
+        title.append("e-mail account footprint scanner", style="dim")
+        _print(console, title, width=width)
+    else:
+        title = Text()
+        title.append("Passenger", style="bold bright_cyan")
+        title.append(f" v{__version__}", style="dim")
+        _print(console, title, width=width)
+        _print(console, Text("e-mail account footprint scanner", style="dim"), width=width)
+    if width >= 46:
+        credit = Text()
+        credit.append("by ", style="dim")
+        credit.append(__developer__, style="bold magenta")
+        credit.append("  ·  ", style="bright_black")
+        credit.append(__url__.removeprefix("https://"), style="dim cyan")
+        _print(console, credit, width=width, overflow="fold")
+    else:
+        credit = Text()
+        credit.append("by ", style="dim")
+        credit.append(__developer__, style="bold magenta")
+        _print(console, credit, width=width)
+        _print(console, Text(__url__.removeprefix("https://"), style="dim cyan"), width=width, overflow="fold")
 
 
 def print_scan_header(console: Console, report: ScanReport) -> None:
-    console.print()
-    target = Text()
-    target.append("Target  ", style="dim")
-    target.append(report.email, style="bold bright_white")
-    console.print(target)
+    width = _content_width(console)
+    _print(console, "", width=width)
+    if width >= 46:
+        target = Text()
+        target.append("Target  ", style="dim")
+        target.append(report.email, style="bold bright_white")
+        _print(console, target, width=width, overflow="fold")
+        indent = "        "
+    else:
+        _print(console, Text("Target", style="dim"), width=width)
+        _print(console, Text("  " + report.email, style="bold bright_white"), width=width, overflow="fold")
+        indent = "  "
     meta: list[str] = []
     mode = report.options.get("mode")
     if mode == "username":
@@ -111,8 +216,8 @@ def print_scan_header(console: Console, report: ScanReport) -> None:
             meta.append("verification on")
         if report.options.get("control"):
             meta.append("control probes on")
-    if meta:
-        console.print(Text("        " + " · ".join(meta), style="dim"))
+    for line in _wrap_meta(meta, width, indent=indent):
+        _print(console, Text(line, style="dim"), width=width, overflow="fold")
 
 
 def print_intel(console: Console, intel: dict[str, Any]) -> None:
@@ -204,13 +309,15 @@ def print_intel(console: Console, intel: dict[str, Any]) -> None:
             lines.append("breaches: none found")
 
     if lines:
-        console.print(Panel(
+        width = _content_width(console)
+        _print(console, Panel(
             "\n".join(lines),
             title=f"[{_ACCENT}]Preflight intel[/{_ACCENT}]",
             box=box.ROUNDED,
             border_style=_PANEL_BORDER,
             padding=(0, 1),
-        ))
+            width=width,
+        ), width=width)
 
 
 def _append_source(cell: Text, result: CheckResult) -> None:
@@ -229,7 +336,7 @@ def _confidence_text(confidence: float) -> Text:
     return Text(f"{pct}%", style=style)
 
 
-def _registered_table(results: list[CheckResult]) -> Table:
+def _registered_table(results: list[CheckResult], width: int = 100) -> Table:
     table = Table(
         box=box.SIMPLE_HEAD,
         expand=True,
@@ -237,6 +344,7 @@ def _registered_table(results: list[CheckResult]) -> Table:
         padding=(0, 1),
         header_style="bold",
         border_style=_PANEL_BORDER,
+        width=width,
     )
     table.add_column("Site", style="bold green", no_wrap=True)
     table.add_column("Category", style="dim", no_wrap=True)
@@ -259,7 +367,30 @@ def _registered_table(results: list[CheckResult]) -> Table:
     return table
 
 
-def _unknown_table(results: list[CheckResult]) -> Table:
+def _render_registered(console: Console, results: list[CheckResult], width: int) -> None:
+    if width >= 76:
+        _print(console, _registered_table(results, width), width=width)
+        return
+    for idx, r in enumerate(results):
+        if idx:
+            _print(console, "", width=width)
+        header = Text()
+        header.append(r.site, style="bold green")
+        if r.verified:
+            header.append(" ✓", style="green")
+        elif r.cached:
+            header.append(" ↻", style="dim")
+        header.append("  ·  ", style="bright_black")
+        header.append(r.category, style="dim")
+        header.append("  ·  ", style="bright_black")
+        header.append_text(_confidence_text(r.confidence))
+        _print(console, header, width=width, overflow="fold")
+        details = Text(detail_text(r))
+        _append_source(details, r)
+        _print(console, _indent(details, 2), width=width, overflow="fold")
+
+
+def _unknown_table(results: list[CheckResult], width: int = 100) -> Table:
     table = Table(
         box=box.SIMPLE_HEAD,
         expand=True,
@@ -267,6 +398,7 @@ def _unknown_table(results: list[CheckResult]) -> Table:
         padding=(0, 1),
         header_style="bold",
         border_style=_PANEL_BORDER,
+        width=width,
     )
     table.add_column("Site", style="yellow", no_wrap=True)
     table.add_column("Reason", no_wrap=True)
@@ -282,7 +414,24 @@ def _unknown_table(results: list[CheckResult]) -> Table:
     return table
 
 
-def _negative_table(results: list[CheckResult]) -> Table:
+def _render_unknown(console: Console, results: list[CheckResult], width: int) -> None:
+    if width >= 80:
+        _print(console, _unknown_table(results, width), width=width)
+        return
+    for idx, r in enumerate(results):
+        if idx:
+            _print(console, "", width=width)
+        header = Text()
+        header.append(r.site, style="bold yellow")
+        header.append("  ·  ", style="bright_black")
+        header.append(reason_label(r.reason), style="yellow")
+        _print(console, header, width=width, overflow="fold")
+        details = Text(detail_text(r))
+        _append_source(details, r)
+        _print(console, _indent(details, 2), width=width, overflow="fold")
+
+
+def _negative_table(results: list[CheckResult], width: int = 100) -> Table:
     grouped: dict[str, list[str]] = {}
     for r in results:
         grouped.setdefault(r.category or "other", []).append(r.site)
@@ -293,6 +442,7 @@ def _negative_table(results: list[CheckResult]) -> Table:
         padding=(0, 1),
         header_style="bold",
         border_style=_PANEL_BORDER,
+        width=width,
     )
     table.add_column("Category", style="dim", no_wrap=True)
     table.add_column("Not registered sites", style="magenta", overflow="fold", ratio=1)
@@ -301,41 +451,84 @@ def _negative_table(results: list[CheckResult]) -> Table:
     return table
 
 
-def _aligned_panel(title: str, rows: list[tuple[str, Text | list[Text]]]) -> Panel:
+def _render_negative(console: Console, results: list[CheckResult], width: int) -> None:
+    if width >= 58:
+        _print(console, _negative_table(results, width), width=width)
+        return
+    grouped: dict[str, list[str]] = {}
+    for r in results:
+        grouped.setdefault(r.category or "other", []).append(r.site)
+    for idx, (category, sites) in enumerate(sorted(grouped.items(), key=lambda x: (-len(x[1]), x[0]))):
+        if idx:
+            _print(console, "", width=width)
+        heading = Text()
+        heading.append(category, style="bold magenta")
+        heading.append(f"  ({len(sites)})", style="dim")
+        _print(console, heading, width=width, overflow="fold")
+        _print(console, _indent(Text(", ".join(sorted(sites)), style="magenta"), 2),
+               width=width, overflow="fold")
+
+
+def _aligned_panel(console: Console, title: str, rows: list[tuple[str, Text | list[Text]]]) -> Panel:
     if not rows:
         rows = [("", Text(""))]
-    width = max(len(label) for label, _ in rows)
+    width = _content_width(console)
+    narrow = width < NARROW_WIDTH
     body = Text()
-    first = True
-    for label, value in rows:
-        lines = value if isinstance(value, list) else [value]
-        for idx, line_value in enumerate(lines):
+    if narrow:
+        first = True
+        for label, value in rows:
+            lines = value if isinstance(value, list) else [value]
             if not first:
                 body.append("\n")
             first = False
-            if label and idx == 0:
-                body.append(label.ljust(width), style=_ACCENT)
+            if label:
+                body.append(label, style=_ACCENT)
+                body.append("\n")
+            for line_value in lines:
                 body.append("  ")
-            else:
-                body.append(" " * (width + 2))
-            body.append_text(line_value)
+                body.append_text(line_value)
+                body.append("\n")
+        if body.plain.endswith("\n"):
+            body.right_crop(1)
+    else:
+        label_width = max(len(label) for label, _ in rows)
+        first = True
+        for label, value in rows:
+            lines = value if isinstance(value, list) else [value]
+            for idx, line_value in enumerate(lines):
+                if not first:
+                    body.append("\n")
+                first = False
+                if label and idx == 0:
+                    body.append(label.ljust(label_width), style=_ACCENT)
+                    body.append("  ")
+                else:
+                    body.append(" " * (label_width + 2))
+                body.append_text(line_value)
     return Panel(
         body,
         title=f"[{_ACCENT}]{rich_escape(title)}[/{_ACCENT}]",
         box=box.ROUNDED,
         border_style=_PANEL_BORDER,
         padding=(0, 1),
+        width=width,
     )
 
 
 def _section(console: Console, label: str, count: int, style: str, *, note: str | None = None) -> None:
+    width = _content_width(console)
     line = Text()
     line.append("▸ ", style=style)
     line.append(f"{label} ({count})", style=f"bold {style}")
-    if note:
+    _print(console, "", width=width)
+    if note and len(line.plain) + 2 + len(note) <= width:
         line.append(f"  {note}", style="dim")
-    console.print()
-    console.print(line)
+        _print(console, line, width=width, overflow="fold")
+    else:
+        _print(console, line, width=width, overflow="fold")
+        if note:
+            _print(console, Text("  " + note, style="dim"), width=width, overflow="fold")
 
 
 def print_findings(console: Console, findings: dict[str, Any], *, max_per_group: int | None = None) -> None:
@@ -359,7 +552,33 @@ def print_findings(console: Console, findings: dict[str, Any], *, max_per_group:
             value.append(f"  … +{len(items) - max_per_group} more", style="dim")
         rows.append((label, value))
     if rows:
-        console.print(_aligned_panel("Discovered details", rows))
+        width = _content_width(console)
+        _print(console, _aligned_panel(console, "Discovered details", rows), width=width)
+
+
+def _username_table(results: list[CheckResult], width: int = 100) -> Table:
+    table = Table(
+        box=box.SIMPLE_HEAD,
+        expand=True,
+        show_lines=False,
+        padding=(0, 1),
+        header_style="bold",
+        border_style=_PANEL_BORDER,
+        width=width,
+    )
+    table.add_column("Site", style="bold cyan", no_wrap=True)
+    table.add_column("Handle", style="green", no_wrap=True)
+    table.add_column("Category", style="dim", no_wrap=True)
+    table.add_column("Profile / Details", overflow="fold", ratio=1)
+    for r in results:
+        handle = str((r.extra or {}).get("username", ""))
+        table.add_row(
+            Text(r.site, style="bold cyan"),
+            Text("@" + handle, style="green"),
+            Text(r.category),
+            Text(detail_text(r)),
+        )
+    return table
 
 
 def print_username_section(
@@ -369,6 +588,7 @@ def print_username_section(
 ) -> None:
     if not results and not meta:
         return
+    width = _content_width(console)
     handles = meta.get("usernames") or []
     checked = meta.get("checked", 0)
     sites = meta.get("sites", 0)
@@ -382,38 +602,38 @@ def print_username_section(
         note=f"{checked} probes across {sites} sites for {handle_label}",
     )
     if results:
-        table = Table(
-            box=box.SIMPLE_HEAD,
-            expand=True,
-            show_lines=False,
-            padding=(0, 1),
-            header_style="bold",
-            border_style=_PANEL_BORDER,
-        )
-        table.add_column("Site", style="bold cyan", no_wrap=True)
-        table.add_column("Handle", style="green", no_wrap=True)
-        table.add_column("Category", style="dim", no_wrap=True)
-        table.add_column("Profile / Details", overflow="fold", ratio=1)
-        for r in results:
-            handle = str((r.extra or {}).get("username", ""))
-            table.add_row(
-                Text(r.site, style="bold cyan"),
-                Text("@" + handle, style="green"),
-                Text(r.category),
-                Text(detail_text(r)),
-            )
-        console.print(table)
-        console.print(
-            Text(
-                "Indirect signal: a handle may belong to someone else; kept separate from e-mail-confirmed results.",
-                style="dim",
-            )
+        if width >= 84:
+            _print(console, _username_table(results, width), width=width)
+        else:
+            for idx, r in enumerate(results):
+                if idx:
+                    _print(console, "", width=width)
+                handle = str((r.extra or {}).get("username", ""))
+                header = Text()
+                header.append(r.site, style="bold cyan")
+                header.append("  ·  ", style="bright_black")
+                header.append("@" + handle, style="green")
+                header.append("  ·  ", style="bright_black")
+                header.append(r.category, style="dim")
+                _print(console, header, width=width, overflow="fold")
+                _print(console, _indent(Text(detail_text(r)), 2), width=width, overflow="fold")
+        _print(
+            console,
+            _indent(
+                Text(
+                    "Indirect signal: a handle may belong to someone else; kept separate from e-mail-confirmed results.",
+                    style="dim",
+                ),
+                0,
+            ),
+            width=width,
         )
     if errors:
         summary = ", ".join(
             f"{reason_label(k)} {v}" for k, v in sorted(errors.items(), key=lambda x: -x[1])[:4]
         )
-        console.print(Text(f"Unavailable username probes: {summary}", style="dim"))
+        _print(console, Text(f"Unavailable username probes: {summary}", style="dim"),
+               width=width, overflow="fold")
 
 
 def print_assessment(console: Console, assessment: dict[str, Any]) -> None:
@@ -476,7 +696,8 @@ def print_assessment(console: Console, assessment: dict[str, Any]) -> None:
             rec_lines.append(Text(f"{idx + 1}) {text}"))
         rows.append(("Recommendations", rec_lines))
 
-    console.print(_aligned_panel("Assessment", rows))
+    width = _content_width(console)
+    _print(console, _aligned_panel(console, "Assessment", rows), width=width)
 
 
 def print_report(
@@ -488,6 +709,7 @@ def print_report(
     only_used: bool = False,
     min_confidence: float = 0.0,
 ) -> None:
+    width = _content_width(console)
     print_scan_header(console, report)
     print_intel(console, report.intel)
 
@@ -504,7 +726,7 @@ def print_report(
     reg_label = "Found profiles" if mode else "Registered"
     if registered:
         _section(console, reg_label, len(registered), "green")
-        console.print(_registered_table(registered))
+        _render_registered(console, registered, width)
     else:
         _section(
             console,
@@ -516,7 +738,7 @@ def print_report(
 
     findings = report.findings()
     if findings:
-        console.print()
+        _print(console, "", width=width)
         print_findings(console, findings)
 
     if report.username_results or report.username_meta:
@@ -526,7 +748,7 @@ def print_report(
     if not mode:
         assessment = report.assessment()
         if assessment.get("registered") or assessment.get("recommendations"):
-            console.print()
+            _print(console, "", width=width)
             print_assessment(console, assessment)
 
     if not only_used and not mode:
@@ -535,21 +757,29 @@ def print_report(
             from collections import Counter
 
             breakdown = Counter(reason_label(r.reason) for r in pending)
-            reason_line = "  ·  ".join(
-                f"{label} {count}" for label, count in breakdown.most_common()
-            )
             _section(console, "Unknown / not verifiable", len(pending), "yellow")
-            console.print(Text("  Reasons  " + reason_line, style="dim"))
+            reason_tokens = [
+                Text(f"{label} {count}", style="dim") for label, count in breakdown.most_common()
+            ]
+            _wrap_styled(
+                console, reason_tokens, width=width,
+                prefix=Text("  Reasons  ", style="dim"), sep="  ·  ",
+            )
             if show_unknown:
-                console.print(_unknown_table(pending))
+                _print(console, "", width=width)
+                _render_unknown(console, pending, width)
             else:
                 names = ", ".join(r.site for r in pending)
-                console.print(Text(f"  Sites: {names}", style="dim"))
-                console.print(Text("  (use --show-unknown for details or --proxy for blocked hosts)", style="dim"))
+                _print(console, Text(f"  Sites: {names}", style="dim"), width=width, overflow="fold")
+                _print(
+                    console,
+                    Text("  (use --show-unknown for details or --proxy for blocked hosts)", style="dim"),
+                    width=width, overflow="fold",
+                )
 
         if show_all and negative:
             _section(console, "Not registered", len(negative), "magenta")
-            console.print(_negative_table(negative))
+            _render_negative(console, negative, width)
         elif negative:
             _section(
                 console,
@@ -560,72 +790,106 @@ def print_report(
             )
 
     counts = report.counts()
-    console.print()
-    console.rule(style="bright_black")
-    summary = Text()
-    summary.append("Summary  ", style="bold")
+    _print(console, "", width=width)
+    _print(console, Text("─" * width, style="bright_black"), width=width)
+    summary_tokens: list[Text] = []
     if mode:
         umeta = report.username_meta or {}
-        summary.append("✓ ", style="green")
-        summary.append(f"found profiles {counts.get('registered', 0)}", style="green")
-        summary.append(f"  ·  {umeta.get('checked', 0)} probes", style="dim")
+        summary_tokens.append(Text(f"✓ found profiles {counts.get('registered', 0)}", style="green"))
+        summary_tokens.append(Text(f"{umeta.get('checked', 0)} probes", style="dim"))
         err_total = sum((umeta.get("errors") or {}).values())
         if err_total:
-            summary.append(f"  ·  ! unavailable {err_total}", style="yellow")
+            summary_tokens.append(Text(f"! unavailable {err_total}", style="yellow"))
     else:
-        summary.append("✓ ", style="green")
-        summary.append(f"registered {counts.get('registered', 0)}", style="green")
-        summary.append("  ·  ", style="bright_black")
-        summary.append("✗ ", style="magenta")
-        summary.append(f"not registered {counts.get('not_registered', 0)}", style="magenta")
-        summary.append("  ·  ", style="bright_black")
-        summary.append("? ", style="yellow")
-        summary.append(f"unknown {counts.get('unknown', 0)}", style="yellow")
+        summary_tokens.append(Text(f"✓ registered {counts.get('registered', 0)}", style="green"))
+        summary_tokens.append(Text(f"✗ not registered {counts.get('not_registered', 0)}", style="magenta"))
+        summary_tokens.append(Text(f"? unknown {counts.get('unknown', 0)}", style="yellow"))
         if counts.get("error", 0):
-            summary.append("  ·  ", style="bright_black")
-            summary.append("! ", style="red")
-            summary.append(f"errors {counts['error']}", style="red")
+            summary_tokens.append(Text(f"! errors {counts['error']}", style="red"))
         if report.username_results:
-            summary.append("  ·  ", style="bright_black")
-            summary.append(f"username hits {len(report.username_results)}", style="cyan")
-    console.print(summary)
+            summary_tokens.append(Text(f"username hits {len(report.username_results)}", style="cyan"))
+    _wrap_styled(console, summary_tokens, width=width,
+                 prefix=Text("Summary  ", style="bold"), sep="  ·  ")
     footer = Text()
     footer.append(f"Passenger v{__version__}", style="dim")
     footer.append("  ·  by ", style="dim")
     footer.append(__developer__, style="bold magenta")
-    console.print(footer)
+    _print(console, footer, width=width, overflow="fold")
 
 
 def print_modules(console: Console, entries: Iterable[Any], *, show_all: bool = False) -> None:
-    table = Table(
-        box=box.SIMPLE_HEAD,
-        expand=True,
-        show_lines=False,
-        header_style="bold",
-        border_style=_PANEL_BORDER,
-    )
-    table.add_column("Site", style="bold cyan", no_wrap=True)
-    table.add_column("Domain", no_wrap=True)
-    table.add_column("Category", no_wrap=True)
-    table.add_column("Source", no_wrap=True)
-    table.add_column("Method", no_wrap=True)
-    table.add_column("Description", overflow="fold")
+    width = _content_width(console)
+    rows: list[Any] = []
     count = 0
     for entry in entries:
         spec = entry.spec
         if spec.adult and not show_all:
             continue
         count += 1
-        table.add_row(
-            rich_escape(spec.name),
-            rich_escape(spec.domain),
-            rich_escape(spec.category),
-            rich_escape(spec.source),
-            rich_escape(spec.method),
-            rich_escape(spec.description),
+        rows.append(spec)
+    if width >= 100:
+        table = Table(
+            box=box.SIMPLE_HEAD,
+            expand=True,
+            show_lines=False,
+            header_style="bold",
+            border_style=_PANEL_BORDER,
+            width=width,
         )
-    console.print(table)
-    console.print(f"[dim]{count} modules[/dim]")
+        table.add_column("Site", style="bold cyan", no_wrap=True)
+        table.add_column("Domain", no_wrap=True)
+        table.add_column("Category", no_wrap=True)
+        table.add_column("Source", no_wrap=True)
+        table.add_column("Method", no_wrap=True)
+        table.add_column("Description", overflow="fold", ratio=1)
+        for spec in rows:
+            table.add_row(
+                rich_escape(spec.name),
+                rich_escape(spec.domain),
+                rich_escape(spec.category),
+                rich_escape(spec.source),
+                rich_escape(spec.method),
+                rich_escape(spec.description),
+            )
+        _print(console, table, width=width)
+    elif width >= 68:
+        table = Table(
+            box=box.SIMPLE_HEAD,
+            expand=True,
+            show_lines=False,
+            header_style="bold",
+            border_style=_PANEL_BORDER,
+            width=width,
+        )
+        table.add_column("Site", style="bold cyan", no_wrap=True)
+        table.add_column("Category", no_wrap=True)
+        table.add_column("Source", no_wrap=True)
+        table.add_column("Description", overflow="fold", ratio=1)
+        for spec in rows:
+            table.add_row(
+                rich_escape(spec.name),
+                rich_escape(spec.category),
+                rich_escape(spec.source),
+                rich_escape(spec.description),
+            )
+        _print(console, table, width=width)
+    else:
+        for idx, spec in enumerate(rows):
+            if idx:
+                _print(console, "", width=width)
+            head = Text()
+            head.append(spec.name, style="bold cyan")
+            if spec.domain:
+                head.append("  ·  ", style="bright_black")
+                head.append(spec.domain, style="dim")
+            _print(console, head, width=width, overflow="fold")
+            meta = Text(
+                f"{spec.category} · {spec.source} · {spec.method}", style="dim"
+            )
+            _print(console, _indent(meta, 2), width=width, overflow="fold")
+            if spec.description:
+                _print(console, _indent(Text(spec.description), 2), width=width, overflow="fold")
+    _print(console, Text(f"{count} modules", style="dim"), width=width)
 
 
 # ---------------------------------------------------------------------------
